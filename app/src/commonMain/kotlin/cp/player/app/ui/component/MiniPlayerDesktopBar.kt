@@ -1,10 +1,19 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,8 +41,6 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -68,8 +75,10 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightTarget
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSheetSurface
+import cp.player.app.ui.theme.rememberCpCornerShape
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.LyricsState
@@ -83,6 +92,84 @@ import kotlin.math.roundToInt
 
 private val MINI_INFO_MAX_WIDTH = 460.dp
 private val MiniBarButtonSize = 40.dp
+
+/**
+ * 迷你控制栏的 M3E 分组圆角位置。
+ *
+ * - [Standalone]：独立按钮（静止全圆胶囊，激活翻转圆角方，按压进一步收紧）。
+ * - [Leading]：分组左端（外侧全圆，内侧小圆角 `6dp`）。
+ * - [Middle]：分组中间（两侧均为小圆角 `6dp`）。
+ * - [Trailing]：分组右端（内侧小圆角 `6dp`，外侧全圆）。
+ * - [InnerLeading]：主播放键左侧邻位（外侧小圆角 `6dp`，贴近播放键一侧微圆 `8dp`）。
+ * - [InnerTrailing]：主播放键右侧邻位（贴近播放键一侧微圆 `8dp`，外侧小圆角 `6dp`）。
+ */
+enum class MiniBarGroupPosition {
+    Standalone,
+    Leading,
+    Middle,
+    Trailing,
+    InnerLeading,
+    InnerTrailing,
+}
+
+/** 分组按钮静止态的微弱 tonal 底色，让内侧小圆角在未选中/未按压时也清晰可读。 */
+@Composable
+internal fun miniBarTonalContainerColor(
+    ink: Color = MaterialTheme.colorScheme.onSurface,
+): Color {
+    val isDark = LocalIsDarkTheme.current
+    return ink.copy(alpha = if (isDark) 0.11f else 0.065f)
+}
+
+/** 计算 M3E 分组按钮的弹簧形变圆角（按压 / 选中时内角弹性舒张，独立按钮则在圆与方之间翻转）。 */
+@Composable
+internal fun rememberMiniBarButtonShape(
+    position: MiniBarGroupPosition,
+    size: Dp,
+    active: Boolean,
+    pressed: Boolean,
+): Shape {
+    val outer = size / 2
+    val innerRest = (size * 0.15f).coerceIn(5.dp, 7.dp)
+    val innerHug = (size * 0.20f).coerceIn(7.dp, 9.dp)
+    val innerExpanded = (size * 0.35f).coerceIn(11.dp, 14.dp)
+    val standaloneActive = (size * 0.30f).coerceIn(10.dp, 14.dp)
+    val standalonePressed = (size * 0.24f).coerceIn(8.dp, 12.dp)
+    val expandedInner = pressed || active
+    val targetStart = when (position) {
+        MiniBarGroupPosition.Standalone -> when {
+            pressed -> standalonePressed
+            active -> standaloneActive
+            else -> outer
+        }
+        MiniBarGroupPosition.Leading -> outer
+        MiniBarGroupPosition.Middle,
+        MiniBarGroupPosition.Trailing,
+        MiniBarGroupPosition.InnerLeading -> if (expandedInner) innerExpanded else innerRest
+        MiniBarGroupPosition.InnerTrailing -> if (expandedInner) innerExpanded else innerHug
+    }
+    val targetEnd = when (position) {
+        MiniBarGroupPosition.Standalone -> when {
+            pressed -> standalonePressed
+            active -> standaloneActive
+            else -> outer
+        }
+        MiniBarGroupPosition.Trailing -> outer
+        MiniBarGroupPosition.Leading,
+        MiniBarGroupPosition.Middle,
+        MiniBarGroupPosition.InnerTrailing -> if (expandedInner) innerExpanded else innerRest
+        MiniBarGroupPosition.InnerLeading -> if (expandedInner) innerExpanded else innerHug
+    }
+    val spec = CpMotion.spatialFast<Dp>()
+    val startCorner by animateDpAsState(targetValue = targetStart, animationSpec = spec, label = "miniBarStartCorner")
+    val endCorner by animateDpAsState(targetValue = targetEnd, animationSpec = spec, label = "miniBarEndCorner")
+    return rememberCpCornerShape(
+        topStart = startCorner.coerceAtLeast(0.dp),
+        topEnd = endCorner.coerceAtLeast(0.dp),
+        bottomEnd = endCorner.coerceAtLeast(0.dp),
+        bottomStart = startCorner.coerceAtLeast(0.dp),
+    )
+}
 
 /** 用去除侧栏、外边距之后的内部宽度判断。窄窗分两行，宽窗把播放键对准中央。 */
 internal enum class MiniBarLayout { Stacked, Inline, Centered }
@@ -160,47 +247,70 @@ internal fun MiniPlayerDesktopBar(
                         contentDescription = if (isFavorite) s.player.unlike else s.player.like,
                         onClick = onLike,
                         active = isFavorite,
+                        useTonalContainer = true,
+                        activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
             }
         }
         val transport: @Composable () -> Unit = {
+            // 窄窗（320dp）两翼与主播放键间距压紧为 2dp 以保持零重叠；宽窗留 5dp 呼吸缝，两侧对称保证播放键居中。
+            val playGap = if (stacked) 2.dp else 5.dp
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(playGap),
             ) {
-                MiniBarIconButton(
-                    icon = Icons.Rounded.Shuffle,
-                    contentDescription = s.player.shuffle,
-                    onClick = onShuffle,
-                    active = state.shuffleEnabled,
-                )
-                MiniBarIconButton(
-                    icon = Icons.Rounded.SkipPrevious,
-                    contentDescription = s.player.previousTrack,
-                    onClick = onSkipPrev,
-                    iconSize = 24.dp,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MiniBarIconButton(
+                        icon = Icons.Rounded.Shuffle,
+                        contentDescription = s.player.shuffle,
+                        onClick = onShuffle,
+                        active = state.shuffleEnabled,
+                        position = MiniBarGroupPosition.Leading,
+                        useTonalContainer = true,
+                    )
+                    MiniBarIconButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        contentDescription = s.player.previousTrack,
+                        onClick = onSkipPrev,
+                        iconSize = 24.dp,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        position = MiniBarGroupPosition.InnerLeading,
+                        useTonalContainer = true,
+                    )
+                }
                 CpPlayPauseButton(
                     isPlaying = state.isPlaying,
                     onClick = onTogglePlay,
                     size = 48.dp,
                     isLoading = state.isBuffering,
                 )
-                MiniBarIconButton(
-                    icon = Icons.Rounded.SkipNext,
-                    contentDescription = s.player.nextTrack,
-                    onClick = onSkipNext,
-                    iconSize = 24.dp,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                MiniBarIconButton(
-                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = s.player.repeat,
-                    onClick = onRepeat,
-                    active = state.repeatMode != RepeatMode.OFF,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MiniBarIconButton(
+                        icon = Icons.Rounded.SkipNext,
+                        contentDescription = s.player.nextTrack,
+                        onClick = onSkipNext,
+                        iconSize = 24.dp,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        position = MiniBarGroupPosition.InnerTrailing,
+                        useTonalContainer = true,
+                    )
+                    MiniBarIconButton(
+                        icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = s.player.repeat,
+                        onClick = onRepeat,
+                        active = state.repeatMode != RepeatMode.OFF,
+                        position = MiniBarGroupPosition.Trailing,
+                        useTonalContainer = true,
+                    )
+                }
             }
         }
         val quality: @Composable () -> Unit = {
@@ -208,6 +318,8 @@ internal fun MiniPlayerDesktopBar(
                 level = qualityLevel,
                 onSelect = onQualityChange,
                 compact = !showQualityLabel,
+                position = if (stacked) MiniBarGroupPosition.Standalone else MiniBarGroupPosition.Middle,
+                useTonalContainer = true,
                 modifier = Modifier.widthIn(max = 112.dp),
             )
         }
@@ -218,6 +330,8 @@ internal fun MiniPlayerDesktopBar(
                 onVolumeWheel = { deltaY ->
                     onVolumeChange(miniPlayerWheelVolume(state.volume, deltaY))
                 },
+                position = if (stacked) MiniBarGroupPosition.Standalone else MiniBarGroupPosition.Middle,
+                useTonalContainer = true,
             )
         }
         val tools: @Composable () -> Unit = {
@@ -229,6 +343,8 @@ internal fun MiniPlayerDesktopBar(
                     icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     contentDescription = s.player.queue,
                     onClick = onQueue,
+                    position = MiniBarGroupPosition.Leading,
+                    useTonalContainer = true,
                 )
                 if (!stacked) {
                     volume()
@@ -238,12 +354,18 @@ internal fun MiniPlayerDesktopBar(
                     icon = Icons.Rounded.MoreVert,
                     contentDescription = s.player.more,
                     onClick = onMore,
+                    position = MiniBarGroupPosition.Trailing,
+                    useTonalContainer = true,
                 )
             }
         }
         if (stacked) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     lead()
                     tools()
                 }
@@ -260,9 +382,9 @@ internal fun MiniPlayerDesktopBar(
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 lead()
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(14.dp))
                 transport()
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(14.dp))
                 if (layout == MiniBarLayout.Centered) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { tools() }
                 } else {
@@ -273,7 +395,12 @@ internal fun MiniPlayerDesktopBar(
     }
 }
 
-/** 原生图标按钮负责按压变形、聚焦与波纹。选中的播放模式和收藏保留色块。 */
+/**
+ * 迷你控制栏图标按钮：支持 M3E 分组圆角（外全圆、内小圆角）、按压锁存形变与图标切换微缩放。
+ *
+ * 默认无常驻底色以兼容 `VerticalFloatingToolbar` 等已有容器场景；传入 [useTonalContainer] = true
+ * 后渲染微弱 tonal 容器，让分组内侧小圆角在静止态即清晰可辨。
+ */
 @Composable
 internal fun MiniBarIconButton(
     icon: ImageVector,
@@ -284,32 +411,65 @@ internal fun MiniBarIconButton(
     iconSize: Dp = 20.dp,
     active: Boolean = false,
     tint: Color? = null,
+    position: MiniBarGroupPosition = MiniBarGroupPosition.Standalone,
+    useTonalContainer: Boolean = false,
+    tonalContainerColor: Color? = null,
+    activeContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    activeContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val latched = rememberPressLatch(pressed, holdMillis = 100L)
+    val idleContainer = when {
+        !useTonalContainer -> Color.Transparent
+        tonalContainerColor != null -> tonalContainerColor
+        else -> miniBarTonalContainerColor()
+    }
     val containerColor by animateColorAsState(
-        targetValue = if (active) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            Color.Transparent
-        },
+        targetValue = if (active) activeContainerColor else idleContainer,
         animationSpec = CpMotion.effectsFast(),
         label = "miniBarBtnBg",
     )
     val iconTint by animateColorAsState(
         targetValue = when {
-            active -> MaterialTheme.colorScheme.onSecondaryContainer
+            active -> activeContentColor
             tint != null -> tint
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = CpMotion.effectsFast(),
         label = "miniBarBtnTint",
     )
-    IconButton(
+    val shape = rememberMiniBarButtonShape(
+        position = position,
+        size = size,
+        active = active,
+        pressed = latched,
+    )
+    Surface(
         onClick = onClick,
-        modifier = modifier.size(size).semantics { if (active) selected = true },
-        shapes = IconButtonDefaults.shapes(),
-        colors = IconButtonDefaults.iconButtonColors(containerColor = containerColor, contentColor = iconTint),
+        interactionSource = interaction,
+        modifier = modifier
+            .size(size)
+            .semantics { if (active) selected = true }
+            .cpPressScale(interaction, pressedScale = 0.92f),
+        shape = shape,
+        color = containerColor,
+        contentColor = iconTint,
     ) {
-        Icon(icon, contentDescription, Modifier.size(iconSize))
+        Box(contentAlignment = Alignment.Center) {
+            val iconFade = CpMotion.effectsFast<Float>()
+            val iconScale = CpMotion.spatialFast<Float>()
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = {
+                    (fadeIn(iconFade) + scaleIn(iconScale, initialScale = 0.78f)) togetherWith
+                        (fadeOut(iconFade) + scaleOut(iconScale, targetScale = 0.78f))
+                },
+                label = "miniBarBtnIcon",
+            ) { currentIcon ->
+                Icon(currentIcon, contentDescription, Modifier.size(iconSize))
+            }
+        }
     }
 }
 
@@ -332,6 +492,8 @@ private fun MiniVolumeControl(
     onVolumeChange: (Float) -> Unit,
     onVolumeWheel: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    position: MiniBarGroupPosition = MiniBarGroupPosition.Standalone,
+    useTonalContainer: Boolean = false,
 ) {
     val s = cpStrings()
     var expanded by remember { mutableStateOf(false) }
@@ -347,6 +509,8 @@ private fun MiniVolumeControl(
             contentDescription = s.player.volume,
             onClick = { expanded = true },
             active = expanded || muted,
+            position = position,
+            useTonalContainer = useTonalContainer,
         )
         if (expanded) {
             // 锚点只有按钮那么大（[MiniBarButtonSize]）。用 `BottomEnd` 让弹层的

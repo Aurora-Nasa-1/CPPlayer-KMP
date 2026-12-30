@@ -913,6 +913,11 @@ fun SharedTransitionScope.MiniPlayer(
                         }
                         val actionBtnSize = if (isTabletFloating) 34.dp else 40.dp
                         val actionIconSize = if (isTabletFloating) 20.dp else 24.dp
+                        val actionGroupContainer = if (useTonalFloatingPill) {
+                            tonalPillInk.copy(alpha = if (isDark) 0.13f else 0.09f)
+                        } else {
+                            miniBarTonalContainerColor()
+                        }
                         // 主按钮跟着形态一起长：贴底后手指落点更宽松，中间过程连续插值，不会跳尺寸。
                         val playBtnSize by animateDpAsState(
                             targetValue = when {
@@ -926,7 +931,7 @@ fun SharedTransitionScope.MiniPlayer(
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 6.dp else 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             if (isTabletFloating) {
                                 MiniBarIconButton(
@@ -936,6 +941,11 @@ fun SharedTransitionScope.MiniPlayer(
                                     active = isFavorite,
                                     size = actionBtnSize,
                                     iconSize = 18.dp,
+                                    position = MiniBarGroupPosition.Leading,
+                                    useTonalContainer = true,
+                                    tonalContainerColor = actionGroupContainer,
+                                    activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
                             }
                             CpPlayPauseButton(
@@ -953,6 +963,9 @@ fun SharedTransitionScope.MiniPlayer(
                                 size = actionBtnSize,
                                 iconSize = actionIconSize,
                                 tint = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
+                                position = MiniBarGroupPosition.Trailing,
+                                useTonalContainer = true,
+                                tonalContainerColor = actionGroupContainer,
                             )
                         }
                     }
