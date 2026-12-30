@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QrCode2
@@ -179,6 +180,10 @@ internal fun AccountLoginPane(
     val defaultCountryCode by model.defaultCountryCode.collectAsState()
     val captchaImage by model.captchaImage.collectAsState()
     val imageCaptcha by model.imageCaptcha.collectAsState()
+    val webviewRule by model.webviewRule.collectAsState()
+    val webviewHosts by model.webviewHostDisclosure.collectAsState()
+    val webviewInProgress by model.webviewInProgress.collectAsState()
+    val webviewUnavailableUrl by model.webviewUnavailableUrl.collectAsState()
 
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -247,6 +252,17 @@ internal fun AccountLoginPane(
                             model.loginPhone(phone, captcha, useSmsCode, defaultCountryCode ?: countryCode)
                         },
                     )
+                    LoginChannel.WEBVIEW -> WebViewLoginPanel(
+                        hosts = webviewHosts,
+                        localStorageKeys = webviewRule?.resolvedLocalStorageKeys.orEmpty(),
+                        hasCustomScript = webviewRule?.resolvedCookieScript != null,
+                        inProgress = webviewInProgress,
+                        isLoading = isLoading,
+                        unavailableUrl = webviewUnavailableUrl,
+                        onStart = { model.startWebViewLogin() },
+                        onCancel = { model.cancelWebViewLogin() },
+                        onFallbackBrowser = { model.openWebViewFallbackInBrowser() },
+                    )
                     LoginChannel.COOKIE -> CookieLoginPanel(
                         raw = cookieText,
                         onRawChange = { cookieText = it },
@@ -279,6 +295,7 @@ private fun LoginChannelSelector(
                 LoginChannel.QR -> Icons.Filled.QrCode2
                 LoginChannel.PHONE -> Icons.Filled.Phone
                 LoginChannel.EMAIL -> Icons.Filled.Email
+                LoginChannel.WEBVIEW -> Icons.Filled.Language
                 LoginChannel.COOKIE -> Icons.Filled.Key
             },
         )
@@ -567,6 +584,105 @@ private fun PhoneLoginPanel(
             enabled = !isLoading && phone.isNotBlank() && captcha.isNotBlank(),
             isLoading = isLoading,
             onClick = { onSubmit(useSmsCode) },
+        )
+    }
+}
+
+/**
+ * 受控 WebView / WebView2 独立窗口登录面板。
+ */
+@Composable
+private fun WebViewLoginPanel(
+    hosts: List<String>,
+    localStorageKeys: List<String>,
+    hasCustomScript: Boolean,
+    inProgress: Boolean,
+    isLoading: Boolean,
+    unavailableUrl: String?,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    onFallbackBrowser: () -> Unit,
+) {
+    val s = cpStrings().account
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CpText(
+            text = s.webviewIntro,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = Int.MAX_VALUE,
+        )
+        if (hosts.isNotEmpty() || localStorageKeys.isNotEmpty() || hasCustomScript) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = cpNestedSurface(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (hosts.isNotEmpty()) {
+                        CpText(
+                            text = s.webviewHostsDisclosure(hosts.joinToString(", ")),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                    if (localStorageKeys.isNotEmpty()) {
+                        CpText(
+                            text = s.webviewStorageDisclosure(localStorageKeys.joinToString(", ")),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                    if (hasCustomScript) {
+                        CpText(
+                            text = s.webviewScriptDisclosure,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                }
+            }
+        }
+        if (inProgress) {
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                CpLoadingIndicator(Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                CpText(s.webviewCancelButton)
+            }
+        } else {
+            LoginSubmitButton(
+                label = s.webviewOpenButton,
+                enabled = !isLoading,
+                isLoading = isLoading,
+                onClick = onStart,
+            )
+        }
+        if (unavailableUrl != null) {
+            OutlinedButton(
+                onClick = onFallbackBrowser,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(CpIconSize.inline))
+                Spacer(Modifier.width(8.dp))
+                CpText(s.webviewOpenInBrowserFallback)
+            }
+        }
+        CpText(
+            text = s.webviewFallbackHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = Int.MAX_VALUE,
         )
     }
 }

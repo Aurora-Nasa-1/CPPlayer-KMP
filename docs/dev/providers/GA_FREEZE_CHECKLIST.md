@@ -1,6 +1,6 @@
 # 兼容性与冻结规则
 
-> 契约主版本 `kmp-sdk-v1` · 当前修订 `contractRevision = 4`
+> 契约主版本 `kmp-sdk-v1` · 当前修订 `contractRevision = 5`
 > 事实源：`provider-contract/schema.mjs`、`provider-contract/records-baseline.json`
 > 相关：[CONTRACT_REVISIONS](CONTRACT_REVISIONS.md) · [GUIDE](GUIDE.md) · [MANIFEST](MANIFEST.md) · [NATIVE](NATIVE.md) · [JS](JS.md)
 

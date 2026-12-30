@@ -1,6 +1,6 @@
 # 契约修订记录
 
-> 契约主版本 `kmp-sdk-v1` · 当前修订 `contractRevision = 4`
+> 契约主版本 `kmp-sdk-v1` · 当前修订 `contractRevision = 5`
 > 事实源：`provider-contract/schema.mjs`、`provider-contract/records-baseline.json`
 > 相关：[兼容性与冻结规则](GA_FREEZE_CHECKLIST.md) · [MANIFEST](MANIFEST.md) · [契约维护](../../../provider-contract/README.md)
 
@@ -22,6 +22,7 @@
 | **2** | `Track` 追加 `albumId`（可空，映射到 `TrackSummary.albumResourceId`）；默认 `getMany` 改为 4 路并发（`parallelGetMany`）；`ExtendedCapability` 补齐为全集 | 声明 `"contractRevision": 2` 并重建 JAR / 原生包；`get` 需支持并发调用 |
 | **3** | 新增 `dislikeRecommendation`（tag 177，`recommendations.dislike`）与 `DislikeFeedbackRequest` / `DislikeFeedbackResult` | 可选声明 `"contractRevision": 3`；未声明时宿主回退 `dislikeSong` |
 | **4** | `Track` 追加 `mvId`（可空 `long?`，映射到 `TrackSummary.mvId`） | 声明 `"contractRevision": 4` 并重建 JAR / 原生包（嵌套在 `TrackPage.items` 内，旧原生包会报 `Truncated wire value`） |
+| **5** | `AuthAction` 新增 `qr.scan` / `qr.confirm` / `qr.cancel`（复用既有 `AuthActionRequest` / `AuthActionResult` 线布局），支持软件内「扫别人二维码并授权登录 / 进入网页等待」；`ProviderWebViewLoginRule` 新增可选 `qrAuthorizeUrlPrefixes` 声明受信任的 Cookie 注入确认页前缀 | 无需改 DTO 布局；如需支持扫别人授权登录，声明 `"contractRevision": 5` 并按需实现 `qr.scan` / `qr.confirm` / `qr.cancel` 或配置 `webviewLogin.qrAuthorizeUrlPrefixes` |
 
 当前 `schema.mjs` 共定义 181 个操作（含 176 个业务操作与 5 个协议/运行时操作 `capabilities`、`http`、`sha256`、`storageGet`、`storageSet`）以及 182 个 DTO。
 

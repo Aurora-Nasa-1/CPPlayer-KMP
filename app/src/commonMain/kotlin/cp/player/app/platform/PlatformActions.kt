@@ -45,6 +45,103 @@ expect fun openUrl(url: String)
 /** 打开 WebView 或系统浏览器进行登录或验证。 */
 expect fun openWebview(url: String, title: String? = null)
 
+/** 受控 WebView 登录会话的工作模式。 */
+enum class WebViewLoginMode {
+    /** 仅打开网页并通过原生 Cookie API 提取登录凭据。 */
+    COOKIE,
+
+    /** 仅展示音源 `webview.url` 返回的登录页，由宿主并行轮询 `webview.check`。 */
+    ACTION,
+
+    /** 展示 `webview.url` 返回的登录页，同时在提取到 Cookie 后回传给 `webview.check`。 */
+    HYBRID,
+}
+
+/** 发起一次受控 WebView 登录的参数（全部 URL 由宿主校验为 https://）。 */
+data class WebViewLoginRequest(
+    val url: String,
+    val title: String,
+    val cookieUrls: List<String>,
+    val cookieKeys: List<String> = emptyList(),
+    val requiredCookieKeys: List<String> = emptyList(),
+    val completionUrlPrefixes: List<String> = emptyList(),
+    val localStorageKeys: List<String> = emptyList(),
+    val cookieScript: String? = null,
+    val userAgent: String? = null,
+    val mode: WebViewLoginMode = WebViewLoginMode.COOKIE,
+    val disclosureHosts: List<String> = emptyList(),
+)
+
+/** [launchWebViewLogin] 的执行结果。 */
+sealed interface WebViewLoginResult {
+    /** 成功从受控 WebView / WebView2 会话中提取到凭证（未做日志打印）。 */
+    data class CookiesCaptured(
+        val cookie: String,
+        val finalUrl: String? = null,
+        val localStorage: Map<String, String> = emptyMap(),
+        val scriptResult: String? = null,
+    ) : WebViewLoginResult
+
+    /** 用户关闭窗口或登录流程被取消。 */
+    data object Cancelled : WebViewLoginResult
+
+    /** 当前环境无可用 WebView / Chromium 内核，或启动失败。 */
+    data class Unavailable(val reason: String) : WebViewLoginResult
+}
+
+/**
+ * 启动受控隔离的 WebView / Chromium 登录会话，按声明式规则提取目标域 Cookie（含 HttpOnly）。
+ *
+ * - Android：使用系统 `WebView` + `CookieManager`（会话结束清理临时状态）；
+ * - Desktop：复用已安装的 Edge / Chrome / Chromium / WebView2 独立窗口 + 临时 profile + 本地 loopback CDP。
+ */
+expect suspend fun launchWebViewLogin(request: WebViewLoginRequest): WebViewLoginResult
+
+/** 「扫一扫」（相机或图片解码）的结果。 */
+sealed interface QrScanCaptureResult {
+    data class Scanned(val payload: String) : QrScanCaptureResult
+    data object Cancelled : QrScanCaptureResult
+    data class Unavailable(val reason: String) : QrScanCaptureResult
+}
+
+/** 受控「进入网页等待」授权确认请求（仅针对白名单受信任 https URL 注入当前已登录会话 Cookie）。 */
+data class AuthorizedWebWaitRequest(
+    val url: String,
+    val title: String,
+    val cookieUrl: String? = null,
+    val initialCookie: String? = null,
+    val allowedUrlPrefixes: List<String> = emptyList(),
+    val disclosureHosts: List<String> = emptyList(),
+)
+
+/** [launchAuthorizedWebWait] 的执行结果。 */
+sealed interface AuthorizedWebWaitResult {
+    /** 用户在确认页完成操作并关闭 / 点击「已完成」。 */
+    data object Completed : AuthorizedWebWaitResult
+    /** 用户主动取消等待。 */
+    data object Cancelled : AuthorizedWebWaitResult
+    /** 当前环境无可用 WebView / 浏览器内核或启动失败。 */
+    data class Unavailable(val reason: String) : AuthorizedWebWaitResult
+}
+
+/** 当前平台是否支持相机实时扫码（Android 为 true，Desktop 为 false）。 */
+expect val supportsCameraQrScan: Boolean
+
+/** 打开应用内相机扫码页（Android 使用 CameraX + ML Kit bundled）。 */
+expect suspend fun scanQrCodeWithCamera(): QrScanCaptureResult
+
+/** 从本地图片文件/相册选择图片并解码二维码（Android 用 ML Kit bundled，Desktop 用 ZXing）。 */
+expect suspend fun decodeQrCodeFromImageFile(): QrScanCaptureResult
+
+/**
+ * 打开受控「网页等待授权」页面。
+ *
+ * 与普通登录 [launchWebViewLogin] 严格隔离：
+ * 仅在 [AuthorizedWebWaitRequest.allowedUrlPrefixes] 允许的受信任 https 域名下注入当前已登录 Cookie，
+ * 会话结束立即清理临时 Cookie 与 WebStorage。
+ */
+expect suspend fun launchAuthorizedWebWait(request: AuthorizedWebWaitRequest): AuthorizedWebWaitResult
+
 
 /**
  * Download a release asset without opening a browser.

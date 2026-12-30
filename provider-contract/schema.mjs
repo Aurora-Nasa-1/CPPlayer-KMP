@@ -5,7 +5,7 @@ export default {
    * 任何记录字段的形状变化都必须进一位：records-baseline.json 会按此号给新字段盖章，
    * 没进位就新增字段会被生成期拒绝。
    */
-  "contractRevision": 4,
+  "contractRevision": 5,
   "defaults": {
     "SearchRequest": { "limit": 30, "offset": 0 },
     "ResolveRequest": { "quality": "standard" },

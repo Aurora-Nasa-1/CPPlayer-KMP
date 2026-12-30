@@ -52,6 +52,25 @@ data class CaptchaImageResult(
     val sessionCookie: String?,
 )
 
+data class WebViewUrlResult(
+    val ok: Boolean,
+    val url: String? = null,
+    val sessionId: String? = null,
+    val dynamicRule: cp.player.core.provider.ProviderWebViewLoginRule? = null,
+    val reason: String? = null,
+)
+
+data class QrScanAuthResult(
+    val ok: Boolean,
+    val unsupported: Boolean = false,
+    val key: String? = null,
+    val url: String? = null,
+    val verifyUrl: String? = null,
+    val requiresWebWait: Boolean = false,
+    val status: Int? = null,
+    val message: String? = null,
+)
+
 sealed interface LoginSessionCheck {
     data object LoggedIn : LoginSessionCheck
     data object LoggedOut : LoginSessionCheck
@@ -99,6 +118,88 @@ class AuthRepository(
 
     suspend fun checkQrStatus(key: String): QrStatusResult? {
         val result = authenticate(AuthActionRequest(action = AuthAction.QR_CHECK, key = key, md5 = false)).resultOrNull()
+            ?: return null
+        val code = result.status ?: result.code
+        if (!result.success && (code == 408 || code == 429 || (code != null && code in 500..599))) return null
+        return QrStatusResult(qrStatusOf(result), result.cookie, result.message)
+    }
+
+    /**
+     * 预检「扫别人」得到的二维码（对应 `AuthAction.QR_SCAN`）。
+     * 音源若不支持原生扫码确认接口，可返回 `verifyUrl` + `challenge = true` 引导宿主进入网页等待授权。
+     */
+    suspend fun scanQrCode(payload: String, key: String? = null): QrScanAuthResult {
+        val extra = if (payload.isNotBlank()) {
+            """{"url":${kotlinx.serialization.json.JsonPrimitive(payload)}}"""
+        } else {
+            null
+        }
+        val call = authenticate(
+            AuthActionRequest(
+                action = AuthAction.QR_SCAN,
+                key = key?.takeIf { it.isNotBlank() },
+                extraJson = extra,
+                md5 = false,
+            ),
+        )
+        return when (call) {
+            is AuthCall.Unsupported -> QrScanAuthResult(ok = false, unsupported = true, message = "当前音源不支持扫码授权")
+            is AuthCall.Failed -> QrScanAuthResult(ok = false, message = call.message)
+            is AuthCall.Ok -> {
+                val res = call.result
+                val verify = res.verifyUrl?.takeIf { it.isNotBlank() }
+                QrScanAuthResult(
+                    ok = res.success || verify != null,
+                    key = res.key?.takeIf { it.isNotBlank() },
+                    url = res.url?.takeIf { it.isNotBlank() },
+                    verifyUrl = verify,
+                    requiresWebWait = res.challenge || verify != null,
+                    status = res.status ?: res.code,
+                    message = res.message,
+                )
+            }
+        }
+    }
+
+    /** 确认授权「扫别人」得到的登录二维码（对应 `AuthAction.QR_CONFIRM`）。 */
+    suspend fun confirmQrCode(key: String, rawUrl: String? = null): QrScanAuthResult {
+        val extra = rawUrl?.takeIf { it.isNotBlank() }?.let {
+            """{"url":${kotlinx.serialization.json.JsonPrimitive(it)}}"""
+        }
+        val call = authenticate(
+            AuthActionRequest(
+                action = AuthAction.QR_CONFIRM,
+                key = key,
+                extraJson = extra,
+                md5 = false,
+            ),
+        )
+        return when (call) {
+            is AuthCall.Unsupported -> QrScanAuthResult(ok = false, unsupported = true, message = "当前音源不支持直接授权确认")
+            is AuthCall.Failed -> QrScanAuthResult(ok = false, message = call.message)
+            is AuthCall.Ok -> {
+                val res = call.result
+                val verify = res.verifyUrl?.takeIf { it.isNotBlank() }
+                QrScanAuthResult(
+                    ok = res.success,
+                    key = res.key?.takeIf { it.isNotBlank() } ?: key,
+                    url = res.url?.takeIf { it.isNotBlank() },
+                    verifyUrl = verify,
+                    requiresWebWait = res.challenge || verify != null,
+                    status = res.status ?: res.code,
+                    message = res.message,
+                )
+            }
+        }
+    }
+
+    /** 取消「扫别人」待授权会话（对应 `AuthAction.QR_CANCEL`）。 */
+    suspend fun cancelQrCode(key: String): Boolean =
+        authenticate(AuthActionRequest(action = AuthAction.QR_CANCEL, key = key, md5 = false)).resultOrNull()?.success == true
+
+    /** 轮询验证二维码状态（对应 `AuthAction.VERIFY_CHECK`）。 */
+    suspend fun checkVerifyQrStatus(qrCode: String): QrStatusResult? {
+        val result = authenticate(AuthActionRequest(action = AuthAction.VERIFY_CHECK, key = qrCode, md5 = false)).resultOrNull()
             ?: return null
         val code = result.status ?: result.code
         if (!result.success && (code == 408 || code == 429 || (code != null && code in 500..599))) return null
@@ -169,6 +270,55 @@ class AuthRepository(
             sessionCookie = result?.cookie,
         )
     }
+
+    /** 获取音源的 WebView 登录入口 URL 与可选 `sessionId` / 动态规则（对应 `AuthAction.WEBVIEW_URL`）。 */
+    suspend fun getWebViewLoginUrl(): WebViewUrlResult {
+        val call = authenticate(AuthActionRequest(action = AuthAction.WEBVIEW_URL, md5 = false))
+        return when (call) {
+            is AuthCall.Ok -> {
+                val res = call.result
+                val targetUrl = res.url?.takeIf { it.isNotBlank() } ?: res.verifyUrl?.takeIf { it.isNotBlank() }
+                // 兼容零改 wire 下通过 key 或挑战态 cookie(JSON) 动态下发 cookieUrls/cookieDomains/requiredCookieKeys/localStorageKeys。
+                val rawMeta = res.key?.takeIf { it.trimStart().startsWith("{") }
+                    ?: if (res.challenge) res.cookie?.takeIf { it.trimStart().startsWith("{") } else null
+                val parsed = if (targetUrl != null) {
+                    cp.player.app.auth.WebViewCookieCollector.parseDynamicWebViewConfig(
+                        rawPayload = rawMeta ?: res.key,
+                        fallbackLoginUrl = targetUrl,
+                    )
+                } else {
+                    null
+                }
+                WebViewUrlResult(
+                    ok = res.success && targetUrl != null,
+                    url = targetUrl,
+                    sessionId = parsed?.sessionId ?: res.key?.takeIf { it.isNotBlank() && !it.trimStart().startsWith("{") },
+                    dynamicRule = parsed?.ruleOverride,
+                    reason = res.message,
+                )
+            }
+            is AuthCall.Unsupported -> WebViewUrlResult(ok = false, reason = "当前音源不支持 WebView 登录")
+            is AuthCall.Failed -> WebViewUrlResult(ok = false, reason = call.message)
+        }
+    }
+
+    /**
+     * 检查 WebView 登录流程状态（对应 `AuthAction.WEBVIEW_CHECK`）。
+     *
+     * `hybrid` 模式下可将宿主抓到的网页 Cookie 经 [challengeCookie] 回传音源做二次换票。
+     */
+    suspend fun checkWebViewLogin(sessionId: String?, challengeCookie: String? = null): AuthActionResult =
+        toActionResult(
+            authenticate(
+                AuthActionRequest(
+                    action = AuthAction.WEBVIEW_CHECK,
+                    sessionId = sessionId?.takeIf { it.isNotBlank() },
+                    key = sessionId?.takeIf { it.isNotBlank() },
+                    challengeCookie = challengeCookie?.takeIf { it.isNotBlank() },
+                    md5 = false,
+                ),
+            ),
+        )
 
     suspend fun loginAnonymous(): AuthActionResult =
         toActionResult(authenticate(AuthActionRequest(action = AuthAction.LOGIN_ANONYMOUS, md5 = false)))

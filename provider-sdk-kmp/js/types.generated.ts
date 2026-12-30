@@ -664,7 +664,7 @@ export interface AccountSession {
 
 /** Named authentication workflow input; only fields relevant to action should be supplied. Phone actions may specify a calling-country code; omission preserves the provider's existing default. */
 export interface AuthActionRequest {
-  /** One of AuthAction's documented action names; required fields depend on the selected flow. */
+  /** One of AuthAction's documented action names (including qr.scan, qr.confirm, and qr.cancel for scanning and authorizing another device's login QR code); required fields depend on the selected flow. */
   readonly action: string;
   /** Authentication email input; never log. */
   readonly email?: string | null;

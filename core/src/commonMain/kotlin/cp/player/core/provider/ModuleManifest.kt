@@ -67,12 +67,15 @@ object ProviderCapability {
     )
 
     val SDK_SUPPORTED: Set<String> = setOf(
-        SEARCH, PLAYBACK, DRM_PLAYBACK, QR_LOGIN, WORD_SYNCED_LYRICS, COMMENTS, CLOUD_DRIVE, RECOMMEND,
+        SEARCH, PLAYBACK, DRM_PLAYBACK, QR_LOGIN, WEBVIEW_LOGIN, WORD_SYNCED_LYRICS, COMMENTS, CLOUD_DRIVE, RECOMMEND,
         LYRICS_SEARCH, CHARTS, USER_PLAYLISTS, ARTIST_EXPLORER, ALBUM_EXPLORER,
         SOCIAL_FEED, MESSAGES,
     )
 
-    fun sdkLabels(capabilities: List<String>?): List<String> {
+    fun sdkLabels(
+        capabilities: List<String>?,
+        hasWebViewLogin: Boolean = false,
+    ): List<String> {
         val declared = capabilities.orEmpty().toSet()
         return buildList {
             if (SEARCH in declared || listOf(
@@ -85,6 +88,7 @@ object ProviderCapability {
                 cp.player.sdk.ExtendedCapability.EXCHANGELICENSE,
             ).all { it in declared }) add(DRM_PLAYBACK)
             if (QR_LOGIN in declared || cp.player.sdk.Capability.AUTH_ACTIONS in declared) add(QR_LOGIN)
+            if (WEBVIEW_LOGIN in declared || hasWebViewLogin) add(WEBVIEW_LOGIN)
             if (WORD_SYNCED_LYRICS in declared) add(WORD_SYNCED_LYRICS)
             if (COMMENTS in declared || listOf(
                 cp.player.sdk.Capability.COMMENTS_LIST,
@@ -115,6 +119,127 @@ object ProviderCapability {
     }
 }
 
+
+/**
+ * 声明式 WebView 登录与 Cookie 采集规则（可选）。
+ *
+ * 宿主按此规则在受控隔离的 WebView / Chromium 会话中打开 [loginUrl]，
+ * 仅通过原生 Cookie API（含 HttpOnly）从 [cookieUrls] 采集登录凭证，
+ * 不向页面注入任何音源提供的脚本。
+ */
+@Serializable
+data class ProviderWebViewLoginRule(
+    /** 登录页入口 URL，仅允许 https://（不含 user/password）。 */
+    val loginUrl: String,
+    /** 采集 Cookie 的目标 URL 列表；留空时默认取 [loginUrl] 的 origin。 */
+    val cookieUrls: List<String> = emptyList(),
+    /** 仅保留指定键名的 Cookie；留空表示保留 [cookieUrls] 下的全部 Cookie。 */
+    val cookieKeys: List<String> = emptyList(),
+    /** 自动判定登录成功必须同时存在的非空 Cookie 键名。 */
+    val requiredCookieKeys: List<String> = emptyList(),
+    /** 页面跳转到这些 https 前缀之一时立即触发一次 Cookie 抓取/完成判定。 */
+    val completionUrlPrefixes: List<String> = emptyList(),
+    /**
+     * 「扫别人授权登录」时允许向受控 WebView 注入当前已登录会话 Cookie 的 https URL 前缀白名单。
+     * 留空时默认不向任何网页注入已登录 Cookie（需显式声明，防钓鱼/误注入）。
+     */
+    val qrAuthorizeUrlPrefixes: List<String> = emptyList(),
+    /** 需从目标页 `window.localStorage` 读取的键名白名单（宿主生成只读提取脚本）。 */
+    val localStorageKeys: List<String> = emptyList(),
+    /**
+     * 可选：音源提供的 JS 凭证提取表达式/脚本（仅在目标 origin 页面上执行）。
+     * 返回值须为非空字符串或可序列化为字符串的 JSON；UI 会向用户显式提示将运行音源脚本。
+     */
+    val cookieScript: String? = null,
+    /** 可选的自定义 User-Agent（单行，长度 ≤ 512）。 */
+    val userAgent: String? = null,
+    /** 登录模式：`"cookie"`（直取）、`"action"`（`webview.url`/`webview.check`）、`"hybrid"`（混合）。 */
+    val mode: String = "cookie",
+) {
+    val resolvedMode: String get() = mode.trim().lowercase().ifEmpty { "cookie" }
+
+    val resolvedCookieUrls: List<String>
+        get() = cookieUrls.map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty {
+            listOfNotNull(originOfHttpsUrl(loginUrl))
+        }
+
+    val resolvedCookieKeys: List<String>
+        get() = cookieKeys.map { it.trim() }.filter { it.isNotEmpty() }
+
+    val resolvedRequiredCookieKeys: List<String>
+        get() = requiredCookieKeys.map { it.trim() }.filter { it.isNotEmpty() }
+
+    val resolvedCompletionUrlPrefixes: List<String>
+        get() = completionUrlPrefixes.map { it.trim() }.filter { it.isNotEmpty() }
+
+    val resolvedQrAuthorizeUrlPrefixes: List<String>
+        get() = qrAuthorizeUrlPrefixes.map { it.trim() }.filter { it.isNotEmpty() }
+
+    val resolvedLocalStorageKeys: List<String>
+        get() = localStorageKeys.map { it.trim() }.filter { it.isNotEmpty() }
+
+    val resolvedCookieScript: String?
+        get() = cookieScript?.trim()?.takeIf { it.isNotEmpty() }
+
+    val resolvedUserAgent: String?
+        get() = userAgent?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun validationError(): String? {
+        if (!isValidHttpsUrl(loginUrl) || loginUrl.length > MAX_WEBVIEW_URL_LENGTH) {
+            return "Provider webviewLogin.loginUrl must be a valid https URL"
+        }
+        if (cookieUrls.size > MAX_WEBVIEW_RULE_ITEMS) {
+            return "Provider webviewLogin.cookieUrls exceeds limit ($MAX_WEBVIEW_RULE_ITEMS)"
+        }
+        if (cookieUrls.any { !isValidHttpsUrl(it) || it.length > MAX_WEBVIEW_URL_LENGTH }) {
+            return "Provider webviewLogin.cookieUrls must contain only valid https URLs"
+        }
+        if (completionUrlPrefixes.size > MAX_WEBVIEW_RULE_ITEMS) {
+            return "Provider webviewLogin.completionUrlPrefixes exceeds limit ($MAX_WEBVIEW_RULE_ITEMS)"
+        }
+        if (completionUrlPrefixes.any { !isValidHttpsUrl(it) || it.length > MAX_WEBVIEW_URL_LENGTH }) {
+            return "Provider webviewLogin.completionUrlPrefixes must contain only valid https URLs"
+        }
+        if (qrAuthorizeUrlPrefixes.size > MAX_WEBVIEW_RULE_ITEMS) {
+            return "Provider webviewLogin.qrAuthorizeUrlPrefixes exceeds limit ($MAX_WEBVIEW_RULE_ITEMS)"
+        }
+        if (qrAuthorizeUrlPrefixes.any { !isValidHttpsUrl(it) || it.length > MAX_WEBVIEW_URL_LENGTH }) {
+            return "Provider webviewLogin.qrAuthorizeUrlPrefixes must contain only valid https URLs"
+        }
+        if (cookieKeys.size > MAX_WEBVIEW_KEY_ITEMS ||
+            requiredCookieKeys.size > MAX_WEBVIEW_KEY_ITEMS ||
+            localStorageKeys.size > MAX_WEBVIEW_KEY_ITEMS
+        ) {
+            return "Provider webviewLogin key list exceeds limit ($MAX_WEBVIEW_KEY_ITEMS)"
+        }
+        if (cookieKeys.any { !isValidCookieKeyName(it) } || requiredCookieKeys.any { !isValidCookieKeyName(it) }) {
+            return "Provider webviewLogin cookie keys must be non-empty header token names"
+        }
+        if (localStorageKeys.any { it.isBlank() || it.length > 256 || '\n' in it || '\r' in it }) {
+            return "Provider webviewLogin.localStorageKeys must contain non-empty keys up to 256 characters"
+        }
+        val script = cookieScript
+        if (script != null && script.length > MAX_WEBVIEW_SCRIPT_LENGTH) {
+            return "Provider webviewLogin.cookieScript exceeds limit ($MAX_WEBVIEW_SCRIPT_LENGTH)"
+        }
+        val ua = userAgent
+        if (ua != null && (ua.length > 512 || '\n' in ua || '\r' in ua)) {
+            return "Provider webviewLogin.userAgent must be a single line up to 512 characters"
+        }
+        if (resolvedMode !in ALLOWED_WEBVIEW_MODES) {
+            return "Provider webviewLogin.mode must be one of: cookie, action, hybrid"
+        }
+        return null
+    }
+
+    companion object {
+        private const val MAX_WEBVIEW_URL_LENGTH = 2048
+        private const val MAX_WEBVIEW_RULE_ITEMS = 20
+        private const val MAX_WEBVIEW_KEY_ITEMS = 64
+        private const val MAX_WEBVIEW_SCRIPT_LENGTH = 8192
+        private val ALLOWED_WEBVIEW_MODES = setOf("cookie", "action", "hybrid")
+    }
+}
 
 /**
  * 声明式音源自定义设置项规范。
@@ -155,7 +280,7 @@ const val PROVIDER_SDK_CONTRACT: String = "kmp-sdk-v1"
  * `contractRevision <= PROVIDER_SDK_CONTRACT_REVISION` 的包，并拒绝更高修订号
  * （提示升级应用），避免用旧代码执行新语义。
  */
-const val PROVIDER_SDK_CONTRACT_REVISION: Int = 4
+const val PROVIDER_SDK_CONTRACT_REVISION: Int = 5
 
 /**
  * 判断音源声明的契约修订号是否与当前宿主不一致。
@@ -228,6 +353,11 @@ data class ModuleManifest(
      * Reserved legacy metadata. The current SDK has no authentication workflow; the loader ignores it.
      */
     val loginMethods: List<String>? = null,
+    /**
+     * 声明式 WebView 登录与 Cookie 提取规则（可选）。
+     * 零改动 `kmp-sdk-v1` wire 协议；宿主据此开启隔离的 WebView / Chromium 登录会话。
+     */
+    val webviewLogin: ProviderWebViewLoginRule? = null,
     /**
      * Provider-declared calling-country code for phone login and captcha send.
      *
@@ -335,6 +465,8 @@ data class ModuleManifest(
                 "Provider supportUrl must be an https URL"
             resolvedIcon?.let { !isValidProviderIconRef(it) } == true ->
                 "Provider icon must be an https URL or a safe relative image path inside the package"
+            webviewLogin?.validationError() != null ->
+                webviewLogin.validationError()
             !isSafePackageRelativePath(entryPoint) ->
                 "Provider entryPoint must be a relative path inside the package"
             resolvedApiVersion < 1 || resolvedMinHostApiVersion < 1 ->
@@ -357,7 +489,11 @@ data class ModuleManifest(
      * Only currently implemented SDK capabilities can become UI labels.
      */
     val knownCapabilities: List<String>
-        get() = ProviderCapability.sdkLabels(capabilities)
+        get() = ProviderCapability.sdkLabels(
+            capabilities = capabilities,
+            hasWebViewLogin = webviewLogin != null ||
+                loginMethods?.any { it.trim().equals("webview", ignoreCase = true) } == true,
+        )
 
     /** 是否声称支持 [capability]（见 [ProviderCapability]）。 */
     fun supports(capability: String): Boolean = capability in knownCapabilities
@@ -407,6 +543,22 @@ private fun isValidHttpsUrl(url: String): Boolean = runCatching {
     parsed.protocol.name == "https" && parsed.host.isNotBlank() &&
         parsed.user == null && parsed.password == null
 }.getOrDefault(false)
+
+private fun originOfHttpsUrl(url: String): String? = runCatching {
+    val parsed = Url(url)
+    if (parsed.protocol.name != "https" || parsed.host.isBlank()) return@runCatching null
+    val defaultPort = parsed.protocol.defaultPort
+    if (parsed.specifiedPort == defaultPort || parsed.specifiedPort <= 0) {
+        "https://${parsed.host}"
+    } else {
+        "https://${parsed.host}:${parsed.specifiedPort}"
+    }
+}.getOrNull()
+
+private val COOKIE_KEY_PATTERN = Regex("[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,128}")
+
+private fun isValidCookieKeyName(name: String): Boolean =
+    COOKIE_KEY_PATTERN.matches(name.trim())
 
 private fun isValidProviderIconRef(value: String): Boolean {
     if (value.length > 1024) return false

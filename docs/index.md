@@ -63,7 +63,7 @@ features:
 | Provider | [NATIVE](dev/providers/NATIVE.md) | JNI 符号、Wire 字节格式、C ABI v1 |
 | Provider | [OPTIONAL_CACHE_AND_IMAGES](dev/providers/OPTIONAL_CACHE_AND_IMAGES.md) | 宿主运行态同步、`imageResize` 声明与透明缓存 |
 | Provider | [GA_FREEZE_CHECKLIST](dev/providers/GA_FREEZE_CHECKLIST.md) | 三层兼容边界、冻结面与变更禁令 |
-| Provider | [CONTRACT_REVISIONS](dev/providers/CONTRACT_REVISIONS.md) | `contractRevision` 修订记录（当前修订 4） |
+| Provider | [CONTRACT_REVISIONS](dev/providers/CONTRACT_REVISIONS.md) | `contractRevision` 修订记录（当前修订 5） |
 | 参考 | [SDK_OPERATIONS](dev/providers/SDK_OPERATIONS.md) | 176 个业务操作：tag、方法名、能力名、请求 / 响应 |
 | 参考 | [SDK_TYPES](dev/providers/SDK_TYPES.md) | 182 个 DTO：字段、类型、默认值、可空性 |
 | 架构 | [ARCHITECTURE](dev/ARCHITECTURE.md) | 模块职责、数据链、生命周期、源集 |

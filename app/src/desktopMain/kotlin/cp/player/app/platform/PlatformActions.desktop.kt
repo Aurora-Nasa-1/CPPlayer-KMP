@@ -119,6 +119,46 @@ actual fun openWebview(url: String, title: String?) {
     openUrl(url)
 }
 
+actual suspend fun launchWebViewLogin(request: WebViewLoginRequest): WebViewLoginResult =
+    DesktopWebViewLogin.launch(request)
+
+actual val supportsCameraQrScan: Boolean = false
+
+actual suspend fun scanQrCodeWithCamera(): QrScanCaptureResult =
+    QrScanCaptureResult.Unavailable("桌面端不支持摄像头实时扫码，请选择图片或粘贴链接")
+
+actual suspend fun decodeQrCodeFromImageFile(): QrScanCaptureResult = withContext(Dispatchers.IO) {
+    val selectedPath = DesktopFileDialog.openImage("选择包含二维码的图片")
+        ?: return@withContext QrScanCaptureResult.Cancelled
+    val file = File(selectedPath)
+    if (!file.isFile) {
+        return@withContext QrScanCaptureResult.Unavailable("所选文件不存在或无法读取")
+    }
+    try {
+        val image = javax.imageio.ImageIO.read(file)
+            ?: return@withContext QrScanCaptureResult.Unavailable("不支持的图片格式")
+        val luminance = com.google.zxing.client.j2se.BufferedImageLuminanceSource(image)
+        val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(luminance))
+        val hints = mapOf(
+            com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
+            com.google.zxing.DecodeHintType.TRY_HARDER to true,
+        )
+        val decoded = com.google.zxing.MultiFormatReader().decode(bitmap, hints).text?.trim()
+        if (!decoded.isNullOrEmpty()) {
+            QrScanCaptureResult.Scanned(decoded)
+        } else {
+            QrScanCaptureResult.Unavailable("未在图片中识别到有效二维码")
+        }
+    } catch (_: com.google.zxing.NotFoundException) {
+        QrScanCaptureResult.Unavailable("未在图片中识别到有效二维码")
+    } catch (e: Exception) {
+        QrScanCaptureResult.Unavailable(e.message ?: "二维码图片解析失败")
+    }
+}
+
+actual suspend fun launchAuthorizedWebWait(request: AuthorizedWebWaitRequest): AuthorizedWebWaitResult =
+    DesktopWebViewLogin.launchAuthorizedWait(request)
+
 actual suspend fun downloadUpdate(url: String, fileName: String): Boolean =
     downloadAndInstallUpdate(
         url, fileName, expectedSha256 = null, expectedSize = null,

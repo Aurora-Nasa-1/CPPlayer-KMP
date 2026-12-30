@@ -54,6 +54,11 @@ interface BackendProvider {
     val loginMethods: List<String>? get() = null
 
     /**
+     * 声明式 WebView 登录与 Cookie 提取规则（来自 manifest 的可选字段）。
+     */
+    val webviewLogin: ProviderWebViewLoginRule? get() = null
+
+    /**
      * Provider-declared calling-country code for phone login and captcha send.
      *
      * When non-null, the host hides the country-code input and uses this value

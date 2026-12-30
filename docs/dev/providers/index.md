@@ -1,6 +1,6 @@
 # Provider 开发
 
-> 契约版本 `kmp-sdk-v1` · 修订 `contractRevision = 4` · 事实源 `provider-sdk-kmp/`、`provider-contract/schema.mjs`
+> 契约版本 `kmp-sdk-v1` · 修订 `contractRevision = 5` · 事实源 `provider-sdk-kmp/`、`provider-contract/schema.mjs`
 
 CPPlayer 不内置在线曲库，所有在线内容由 Provider 提供。Provider 实现强类型业务方法，宿主负责会话隔离、取消、超时与能力校验。
 

@@ -59,7 +59,7 @@ test("documented queue auth and selector literals match host validation and SDK 
   }
   const workflows = read("docs/dev/providers/WORKFLOWS.md");
   const authActions = [...provider.matchAll(/const val \w+ = "((?:qr|login|captcha|webview|verify)\.[^"]+|logout)"/g)];
-  assert.equal(authActions.length, 13);
+  assert.equal(authActions.length, 16);
   for (const [, action] of authActions) assert.ok(workflows.includes(`\`${action}\``), action);
 });
 

@@ -3,23 +3,39 @@ package cp.player.app.presentation.account
 import cp.player.app.AppModel
 import cp.player.app.auth.AccountStore
 import cp.player.app.auth.CookieLogin
+import cp.player.app.auth.ParsedQrPayload
 import cp.player.app.auth.QrAutoSaveTracker
 import cp.player.app.auth.QrLoginSession
 import cp.player.app.auth.QrLoginStore
+import cp.player.app.auth.QrPayloadRouter
+import cp.player.app.auth.WebViewCookieCollector
 import cp.player.app.i18n.AccountStrings
 import cp.player.app.i18n.CpStrings
+import cp.player.app.platform.AuthorizedWebWaitRequest
+import cp.player.app.platform.AuthorizedWebWaitResult
 import cp.player.app.platform.ImageSaveResult
+import cp.player.app.platform.QrScanCaptureResult
+import cp.player.app.platform.WebViewLoginMode
+import cp.player.app.platform.WebViewLoginRequest
+import cp.player.app.platform.WebViewLoginResult
+import cp.player.app.platform.decodeQrCodeFromImageFile
 import cp.player.app.platform.isPackageInstalled
+import cp.player.app.platform.launchAuthorizedWebWait
+import cp.player.app.platform.launchWebViewLogin
 import cp.player.app.platform.openTargetApp
+import cp.player.app.platform.openUrl
 import cp.player.app.platform.openWebview
 import cp.player.app.platform.saveImageToLocal
 import cp.player.app.platform.saveQrCodeToGallery
+import cp.player.app.platform.scanQrCodeWithCamera
+import cp.player.app.platform.supportsCameraQrScan
 import cp.player.app.repository.LoginSessionCheck
 import cp.player.app.repository.QrStatusKind
 import cp.player.app.repository.toLoginSessionCheck
 import cp.player.core.BackendResult
-import cp.player.sdk.RecoveryAction
 import cp.player.core.provider.ProviderCapability
+import cp.player.core.provider.ProviderWebViewLoginRule
+import cp.player.sdk.RecoveryAction
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.runCatchingExceptCancellation
 import kotlinx.coroutines.CancellationException
@@ -66,6 +82,33 @@ class AccountPresenter(
     val captchaImage = MutableStateFlow<String?>(null)
     val imageCaptcha = MutableStateFlow("")
     val verifyUrl = MutableStateFlow<String?>(null)
+    val webviewRule = MutableStateFlow<ProviderWebViewLoginRule?>(null)
+    val webviewHostDisclosure = MutableStateFlow<List<String>>(emptyList())
+    val webviewInProgress = MutableStateFlow(false)
+    val webviewUnavailableUrl = MutableStateFlow<String?>(null)
+    val canCameraScan: Boolean get() = supportsCameraQrScan
+    /** 「扫别人」待二次确认的授权请求（绝不扫码自动确认）。 */
+    data class PendingQrAuthorization(
+        val rawPayload: String,
+        val title: String,
+        val targetHost: String,
+        val confirmUrl: String?,
+        val codekey: String?,
+        val injectCookie: Boolean,
+        val isUnknown: Boolean = false,
+    )
+    /** 「进入网页等待」卡片状态。 */
+    data class WebWaitState(
+        val url: String,
+        val host: String,
+        val title: String,
+        val statusText: String,
+        val fallbackBrowserOnly: Boolean = false,
+    )
+    val pendingQrAuth = MutableStateFlow<PendingQrAuthorization?>(null)
+    val webWaitState = MutableStateFlow<WebWaitState?>(null)
+    val showScanSheet = MutableStateFlow(false)
+    private var authorizedWebWaitJob: Job? = null
     private var captchaSessionCookie: String? = null
 
     /** Structured recovery hint from the provider's last failed auth action. */
@@ -101,6 +144,7 @@ class AccountPresenter(
     }
 
     private var qrJob: Job? = null
+    private var webviewJob: Job? = null
 
     /**
      * 「跳转前自动保存」的去重账本（同一张二维码只写一次相册）。
@@ -123,6 +167,7 @@ class AccountPresenter(
 
                 if (isProviderSwitched || provider == null) {
                     cancelQrPolling()
+                    cancelWebViewLogin()
                     qrAutoSave.reset()
                     // 作废的登录任务不会再清加载态（它已经不"属于"当前音源了），
                     // 这里必须自己收掉，否则新音源没有扫码通道时转圈会一直停在屏上。
@@ -133,6 +178,9 @@ class AccountPresenter(
                     captchaImage.value = null
                     captchaSessionCookie = null
                     verifyUrl.value = null
+                    webviewRule.value = null
+                    webviewHostDisclosure.value = emptyList()
+                    webviewUnavailableUrl.value = null
                     message.value = null
                     isLogged.value = false
                     accounts.value = emptyList()
@@ -144,6 +192,8 @@ class AccountPresenter(
                     loginChannels.value = emptyList()
                     supportsCaptchaImage.value = false
                     defaultCountryCode.value = null
+                    webviewRule.value = null
+                    webviewHostDisclosure.value = emptyList()
                     return@collectLatest
                 }
 
@@ -155,10 +205,17 @@ class AccountPresenter(
                     targetAppName.value = null
                     targetAppInstalled.value = false
                 }
+                val rule = provider.webviewLogin
+                webviewRule.value = rule
+                webviewHostDisclosure.value = rule?.let {
+                    WebViewCookieCollector.disclosureHosts(it.resolvedCookieUrls)
+                }.orEmpty()
                 val declared = provider.loginMethods
                     ?.map { it.trim().lowercase() }
                     ?.filter { it.isNotEmpty() }
+                val hasWebViewChannel = rule != null || declared?.contains("webview") == true
                 val explicitlyNoAuth = declared == null &&
+                    rule == null &&
                     !provider.capabilities.isNullOrEmpty() &&
                     !provider.isFeatureAvailable(ProviderCapability.QR_LOGIN)
                 loginChannels.value = when {
@@ -166,10 +223,14 @@ class AccountPresenter(
                         if ("qr" in declared) add(LoginChannel.QR)
                         if ("sms" in declared || "phone" in declared) add(LoginChannel.PHONE)
                         if ("email" in declared) add(LoginChannel.EMAIL)
+                        if (hasWebViewChannel) add(LoginChannel.WEBVIEW)
                         add(LoginChannel.COOKIE)
                     }
                     explicitlyNoAuth -> listOf(LoginChannel.COOKIE)
-                    else -> LoginChannel.DEFAULT
+                    else -> buildList {
+                        addAll(LoginChannel.DEFAULT)
+                        if (rule != null) add(LoginChannel.WEBVIEW)
+                    }
                 }
                 supportsCaptchaImage.value = declared?.contains("captchaimage") == true
                 defaultCountryCode.value = provider.defaultCountryCode
@@ -237,7 +298,181 @@ class AccountPresenter(
     fun setChannel(channel: LoginChannel) {
         method.value = channel
         if (channel == LoginChannel.QR) restoreOrFetchQrCode() else cancelQrPolling()
+        if (channel != LoginChannel.WEBVIEW) cancelWebViewLogin()
         if (channel == LoginChannel.PHONE && supportsCaptchaImage.value) fetchCaptchaImage()
+    }
+
+    fun startWebViewLogin() {
+        cancelQrPolling()
+        cancelWebViewLogin()
+        webviewUnavailableUrl.value = null
+        val binding = bindProvider()
+        val rule = webviewRule.value
+        val providerTitle = activeProvider.value?.name?.let { account.loginAs(it) } ?: account.channelWebview
+        webviewJob = scope.launch {
+            webviewInProgress.value = true
+            isLoading.value = true
+            var pollJob: Job? = null
+            try {
+                val mode = when (rule?.resolvedMode) {
+                    "action" -> WebViewLoginMode.ACTION
+                    "hybrid" -> WebViewLoginMode.HYBRID
+                    null -> WebViewLoginMode.ACTION
+                    else -> WebViewLoginMode.COOKIE
+                }
+                val resolvedUrl: String
+                val sessionId: String?
+                val effectiveRule: ProviderWebViewLoginRule
+                if (mode == WebViewLoginMode.COOKIE && rule != null) {
+                    resolvedUrl = rule.loginUrl
+                    sessionId = null
+                    effectiveRule = rule
+                } else {
+                    val urlResult = AppModel.authRepository.getWebViewLoginUrl()
+                    if (!binding.isCurrent()) return@launch
+                    val candidateUrl = urlResult.url?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                    if (!urlResult.ok || candidateUrl == null) {
+                        message.value = account.loginFailed(urlResult.reason ?: account.pleaseRetry)
+                        return@launch
+                    }
+                    resolvedUrl = candidateUrl
+                    sessionId = urlResult.sessionId
+                    effectiveRule = WebViewCookieCollector.mergeRules(
+                        base = rule,
+                        dynamic = urlResult.dynamicRule,
+                        resolvedLoginUrl = resolvedUrl,
+                    )
+                }
+
+                val effectiveMode = when (effectiveRule.resolvedMode) {
+                    "action" -> WebViewLoginMode.ACTION
+                    "hybrid" -> WebViewLoginMode.HYBRID
+                    else -> if (sessionId != null && rule == null) WebViewLoginMode.ACTION else mode
+                }
+
+                val cookieUrls = effectiveRule.resolvedCookieUrls.takeIf { it.isNotEmpty() }
+                    ?: listOf(resolvedUrl)
+                val disclosureHosts = WebViewCookieCollector.disclosureHosts(cookieUrls)
+                webviewHostDisclosure.value = disclosureHosts
+
+                val request = WebViewLoginRequest(
+                    url = resolvedUrl,
+                    title = providerTitle,
+                    cookieUrls = cookieUrls,
+                    cookieKeys = effectiveRule.resolvedCookieKeys,
+                    requiredCookieKeys = effectiveRule.resolvedRequiredCookieKeys,
+                    completionUrlPrefixes = effectiveRule.resolvedCompletionUrlPrefixes,
+                    localStorageKeys = effectiveRule.resolvedLocalStorageKeys,
+                    cookieScript = effectiveRule.resolvedCookieScript,
+                    userAgent = effectiveRule.resolvedUserAgent,
+                    mode = effectiveMode,
+                    disclosureHosts = disclosureHosts,
+                )
+
+                var actionSucceeded = false
+                if (effectiveMode != WebViewLoginMode.COOKIE && sessionId != null) {
+                    pollJob = launch {
+                        repeat(WEBVIEW_POLL_MAX) {
+                            kotlinx.coroutines.delay(WEBVIEW_POLL_INTERVAL_MS)
+                            if (!binding.canApplyAccountResult()) return@launch
+                            val check = loginAttempt {
+                                AppModel.authRepository.checkWebViewLogin(sessionId = sessionId)
+                            } ?: return@repeat
+                            if (!binding.canApplyAccountResult()) return@launch
+                            if (check.ok && !check.cookie.isNullOrBlank()) {
+                                val normalized = CookieLogin.normalize(check.cookie) ?: check.cookie
+                                if (onLoginSucceeded(normalized, binding = binding, invalidCredentialMessage = account.cookieInvalid)) {
+                                    actionSucceeded = true
+                                    return@launch
+                                }
+                            }
+                        }
+                    }
+                }
+
+                message.value = account.webviewOpening
+                val result = launchWebViewLogin(request)
+                pollJob?.cancel()
+                if (!binding.canApplyAccountResult()) return@launch
+                if (actionSucceeded || isLogged.value) return@launch
+
+                when (result) {
+                    is WebViewLoginResult.CookiesCaptured -> {
+                        val combinedCredential = WebViewCookieCollector.combineCapturedCredential(
+                            cookieHeader = result.cookie,
+                            localStorage = result.localStorage,
+                            scriptResult = result.scriptResult,
+                        )
+                        val captured = combinedCredential?.let { CookieLogin.normalize(it) ?: it }
+                            ?: result.cookie
+                        if (effectiveMode == WebViewLoginMode.HYBRID && sessionId != null) {
+                            val challengePayload = WebViewCookieCollector.buildHybridChallengePayload(
+                                cookieHeader = CookieLogin.normalize(result.cookie) ?: result.cookie.takeIf { it.isNotBlank() },
+                                localStorage = result.localStorage,
+                                scriptResult = result.scriptResult,
+                            ) ?: captured
+                            val check = AppModel.authRepository.checkWebViewLogin(
+                                sessionId = sessionId,
+                                challengeCookie = challengePayload,
+                            )
+                            if (!binding.canApplyAccountResult()) return@launch
+                            val finalCookie = check.cookie?.takeIf { it.isNotBlank() }?.let {
+                                CookieLogin.normalize(it) ?: it
+                            } ?: if (check.ok) captured else null
+                            if (check.ok && finalCookie != null) {
+                                onLoginSucceeded(finalCookie, binding = binding, invalidCredentialMessage = account.cookieInvalid)
+                            } else {
+                                message.value = account.loginFailed(check.reason ?: account.pleaseRetry)
+                            }
+                        } else {
+                            onLoginSucceeded(captured, binding = binding, invalidCredentialMessage = account.cookieInvalid)
+                        }
+                    }
+                    WebViewLoginResult.Cancelled -> {
+                        if (effectiveMode != WebViewLoginMode.COOKIE && sessionId != null) {
+                            val finalCheck = loginAttempt {
+                                AppModel.authRepository.checkWebViewLogin(sessionId = sessionId)
+                            }
+                            if (!binding.canApplyAccountResult()) return@launch
+                            if (finalCheck != null && finalCheck.ok && !finalCheck.cookie.isNullOrBlank()) {
+                                val normalized = CookieLogin.normalize(finalCheck.cookie) ?: finalCheck.cookie
+                                onLoginSucceeded(normalized, binding = binding, invalidCredentialMessage = account.cookieInvalid)
+                                return@launch
+                            }
+                        }
+                        message.value = account.webviewCancelled
+                    }
+                    is WebViewLoginResult.Unavailable -> {
+                        webviewUnavailableUrl.value = resolvedUrl
+                        message.value = account.webviewUnavailable(result.reason)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (binding.isCurrent()) {
+                    message.value = account.loginFailed(e.message)
+                }
+            } finally {
+                pollJob?.cancel()
+                if (binding.isCurrent()) {
+                    webviewInProgress.value = false
+                    isLoading.value = false
+                }
+            }
+        }
+    }
+
+    fun cancelWebViewLogin() {
+        webviewJob?.cancel()
+        webviewJob = null
+        webviewInProgress.value = false
+    }
+
+    fun openWebViewFallbackInBrowser() {
+        val url = webviewUnavailableUrl.value ?: webviewRule.value?.loginUrl ?: return
+        openUrl(url)
+        method.value = LoginChannel.COOKIE
     }
 
     fun openVerifyUrl() {
@@ -837,6 +1072,227 @@ class AccountPresenter(
         }
         openTargetApp(pkg)
     }
+
+    // ================= 扫一扫（扫别人 / 授权登录 / 进入网页等待） =================
+
+    fun openScanSheet() {
+        showScanSheet.value = true
+    }
+
+    fun closeScanSheet() {
+        showScanSheet.value = false
+    }
+
+    fun startCameraQrScan() {
+        showScanSheet.value = false
+        scope.launch {
+            when (val res = scanQrCodeWithCamera()) {
+                is QrScanCaptureResult.Scanned -> handleScannedQrPayload(res.payload)
+                QrScanCaptureResult.Cancelled -> Unit
+                is QrScanCaptureResult.Unavailable -> message.value = res.reason
+            }
+        }
+    }
+
+    fun pickQrImageAndScan() {
+        showScanSheet.value = false
+        scope.launch {
+            when (val res = decodeQrCodeFromImageFile()) {
+                is QrScanCaptureResult.Scanned -> handleScannedQrPayload(res.payload)
+                QrScanCaptureResult.Cancelled -> Unit
+                is QrScanCaptureResult.Unavailable -> message.value = res.reason
+            }
+        }
+    }
+
+    fun submitPastedQrPayload(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return
+        showScanSheet.value = false
+        handleScannedQrPayload(trimmed)
+    }
+
+    /** 解析扫码/选图/粘贴得到的二维码内容；绝不自动确认授权。 */
+    fun handleScannedQrPayload(raw: String) {
+        val binding = bindProvider()
+        val prefixes = activeProvider.value?.webviewLogin?.resolvedQrAuthorizeUrlPrefixes.orEmpty()
+        val parsed = QrPayloadRouter.parse(raw, prefixes)
+        when (parsed) {
+            is ParsedQrPayload.ProviderLoginQr -> {
+                scope.launch {
+                    val precheck = loginAttempt {
+                        AppModel.authRepository.scanQrCode(parsed.raw, key = parsed.codekey)
+                    }
+                    if (!binding.isCurrent()) return@launch
+                    val confirmUrl = precheck?.verifyUrl ?: precheck?.url ?: parsed.confirmUrl
+                    val allowed = QrPayloadRouter.isCookieInjectionAllowed(confirmUrl, prefixes)
+                    pendingQrAuth.value = PendingQrAuthorization(
+                        rawPayload = parsed.raw,
+                        title = "授权登录确认",
+                        targetHost = parsed.host,
+                        confirmUrl = confirmUrl,
+                        codekey = precheck?.key ?: parsed.codekey,
+                        injectCookie = allowed && isLogged.value,
+                    )
+                    if (precheck?.message != null) {
+                        message.value = precheck.message
+                    }
+                }
+            }
+            is ParsedQrPayload.ProviderVerifyQr -> {
+                val allowed = QrPayloadRouter.isCookieInjectionAllowed(parsed.verifyUrl, prefixes)
+                pendingQrAuth.value = PendingQrAuthorization(
+                    rawPayload = parsed.raw,
+                    title = "安全验证",
+                    targetHost = parsed.host,
+                    confirmUrl = parsed.verifyUrl,
+                    codekey = null,
+                    injectCookie = allowed && isLogged.value,
+                )
+            }
+            is ParsedQrPayload.TrustedWebUrl -> {
+                pendingQrAuth.value = PendingQrAuthorization(
+                    rawPayload = parsed.raw,
+                    title = "受信任网页授权",
+                    targetHost = parsed.host,
+                    confirmUrl = parsed.url,
+                    codekey = null,
+                    injectCookie = isLogged.value,
+                )
+            }
+            is ParsedQrPayload.Unknown -> {
+                pendingQrAuth.value = PendingQrAuthorization(
+                    rawPayload = parsed.raw,
+                    title = if (parsed.isUrl) "未信任链接" else "二维码文本",
+                    targetHost = "",
+                    confirmUrl = null,
+                    codekey = null,
+                    injectCookie = false,
+                    isUnknown = true,
+                )
+            }
+        }
+    }
+
+    fun dismissPendingQrAuth() {
+        val pending = pendingQrAuth.value ?: return
+        pendingQrAuth.value = null
+        val key = pending.codekey ?: return
+        scope.launch {
+            loginAttempt { AppModel.authRepository.cancelQrCode(key) }
+        }
+    }
+
+    /** 用户显式确认授权：优先尝试音源 `qr.confirm`，需要网页确认时进入受控网页等待页。 */
+    fun confirmPendingQrAuth() {
+        val pending = pendingQrAuth.value ?: return
+        if (pending.isUnknown || pending.confirmUrl == null) {
+            pendingQrAuth.value = null
+            return
+        }
+        pendingQrAuth.value = null
+        val binding = bindProvider()
+        authorizedWebWaitJob?.cancel()
+        authorizedWebWaitJob = scope.launch {
+            val codekey = pending.codekey
+            if (codekey != null) {
+                val res = loginAttempt {
+                    AppModel.authRepository.confirmQrCode(codekey, pending.rawPayload)
+                }
+                if (!binding.isCurrent()) return@launch
+                if (res != null && res.ok && !res.requiresWebWait) {
+                    message.value = res.message ?: "已完成授权登录"
+                    return@launch
+                }
+                val webUrl = res?.verifyUrl ?: res?.url ?: pending.confirmUrl
+                enterAuthorizedWebWait(
+                    binding = binding,
+                    url = webUrl,
+                    host = pending.targetHost,
+                    title = pending.title,
+                    injectCookie = pending.injectCookie,
+                )
+            } else {
+                enterAuthorizedWebWait(
+                    binding = binding,
+                    url = pending.confirmUrl,
+                    host = pending.targetHost,
+                    title = pending.title,
+                    injectCookie = pending.injectCookie,
+                )
+            }
+        }
+    }
+
+    private suspend fun enterAuthorizedWebWait(
+        binding: ProviderBinding,
+        url: String,
+        host: String,
+        title: String,
+        injectCookie: Boolean,
+    ) {
+        val prefixes = activeProvider.value?.webviewLogin?.resolvedQrAuthorizeUrlPrefixes.orEmpty()
+        val canInject = injectCookie && QrPayloadRouter.isCookieInjectionAllowed(url, prefixes)
+        val cookie = if (canInject) AppModel.cookieStorage.getCookie(binding.providerId) else null
+        val cookieOrigin = QrPayloadRouter.originOf(url)
+        webWaitState.value = WebWaitState(
+            url = url,
+            host = host,
+            title = title,
+            statusText = if (canInject && !cookie.isNullOrBlank()) {
+                "正在打开受控授权页并等待确认…"
+            } else {
+                "正在打开网页并等待完成…"
+            },
+        )
+        val result = launchAuthorizedWebWait(
+            AuthorizedWebWaitRequest(
+                url = url,
+                title = title,
+                cookieUrl = cookieOrigin,
+                initialCookie = cookie,
+                allowedUrlPrefixes = prefixes,
+                disclosureHosts = listOfNotNull(host.takeIf { it.isNotBlank() }),
+            ),
+        )
+        if (!binding.isCurrent()) return
+        when (result) {
+            AuthorizedWebWaitResult.Completed -> {
+                webWaitState.value = null
+                message.value = "网页授权流程已完成"
+            }
+            AuthorizedWebWaitResult.Cancelled -> {
+                webWaitState.value = null
+                message.value = "已取消网页授权"
+            }
+            is AuthorizedWebWaitResult.Unavailable -> {
+                webWaitState.value = WebWaitState(
+                    url = url,
+                    host = host,
+                    title = title,
+                    statusText = result.reason,
+                    fallbackBrowserOnly = true,
+                )
+            }
+        }
+    }
+
+    fun reopenWebWaitInBrowser() {
+        val state = webWaitState.value ?: return
+        openUrl(state.url)
+    }
+
+    fun completeWebWaitManually() {
+        webWaitState.value = null
+        message.value = "已完成网页等待"
+    }
+
+    fun cancelWebWait() {
+        authorizedWebWaitJob?.cancel()
+        authorizedWebWaitJob = null
+        webWaitState.value = null
+        message.value = "已取消网页等待"
+    }
 }
 
 private enum class QrPollResult {
@@ -849,6 +1305,7 @@ enum class LoginChannel(val labelOf: (CpStrings) -> String) {
     QR({ it.account.channelQr }),
     PHONE({ it.account.channelPhone }),
     EMAIL({ it.account.channelEmail }),
+    WEBVIEW({ it.account.channelWebview }),
     COOKIE({ it.account.channelCookie }),
     ;
 
@@ -862,3 +1319,5 @@ private const val QR_POLL_INTERVAL_MS = 2000L
 private const val QR_POLL_MAX = 120
 private const val QR_FAILURE_LIMIT = 5
 private const val QR_MAX_ROUNDS = 3
+private const val WEBVIEW_POLL_INTERVAL_MS = 2000L
+private const val WEBVIEW_POLL_MAX = 150

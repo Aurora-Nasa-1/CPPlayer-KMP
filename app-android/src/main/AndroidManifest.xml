@@ -42,6 +42,8 @@
         tools:overrideLibrary="com.mocharealm.accompanist.lyrics.ui,com.xzakota.hyper.notification.focus,com.hchen.superlyricapi" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -188,6 +190,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 受控 WebView 登录窗口（仅应用内调起，exported=false）。 -->
+        <activity
+            android:name="cp.player.app.platform.WebViewLoginActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <!-- 应用内二维码扫描窗口（CameraX + ML Kit bundled / 相册识图，exported=false）。 -->
+        <activity
+            android:name="cp.player.app.platform.QrScanActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- 受控「网页等待授权」确认窗口（仅对白名单受信任域名临时注入登录 Cookie，exported=false）。 -->
+        <activity
+            android:name="cp.player.app.platform.AuthorizedWebWaitActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <!--
           仅在 Flick Hi-Res 引擎 + USB DAC 独占模式均激活时动态启用。

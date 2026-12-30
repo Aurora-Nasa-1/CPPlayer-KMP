@@ -73,6 +73,18 @@ interface AccountStrings {
      * 找到它的 —— 译成中文反而对不上。别当漏译改掉。
      */
     val channelCookie: String
+    val channelWebview: String
+    val webviewIntro: String
+    fun webviewHostsDisclosure(hosts: String): String
+    fun webviewStorageDisclosure(keys: String): String
+    val webviewScriptDisclosure: String
+    val webviewOpenButton: String
+    val webviewCancelButton: String
+    val webviewOpening: String
+    val webviewCancelled: String
+    fun webviewUnavailable(reason: String): String
+    val webviewOpenInBrowserFallback: String
+    val webviewFallbackHint: String
     val verifyRequired: String
     val verifyRequiredTitle: String
     val verifyUrlHint: String
@@ -389,6 +401,18 @@ object AccountStringsZh : AccountStrings {
     override val channelEmail = "邮箱登录"
     override val channelPhone = "手机号登录"
     override val channelCookie = "Cookie 登录"
+    override val channelWebview = "网页登录"
+    override val webviewIntro = "将在隔离的 WebView / WebView2 独立窗口中打开音源登录页，登录后自动读取登录凭据（含 HttpOnly Cookie）并验证账号。"
+    override fun webviewHostsDisclosure(hosts: String) = "将从以下域名读取登录凭据：$hosts"
+    override fun webviewStorageDisclosure(keys: String) = "同时读取 localStorage 键：$keys"
+    override val webviewScriptDisclosure = "注意：此音源声明了自定义 JS 凭证提取脚本，将在目标登录页内执行以读取登录态。"
+    override val webviewOpenButton = "打开网页登录"
+    override val webviewCancelButton = "取消等待"
+    override val webviewOpening = "正在打开网页登录窗口，请在窗口内完成登录…"
+    override val webviewCancelled = "已取消网页登录"
+    override fun webviewUnavailable(reason: String) = "无法启动内嵌登录窗口：$reason"
+    override val webviewOpenInBrowserFallback = "在系统浏览器打开并改用 Cookie 登录"
+    override val webviewFallbackHint = "若登录完成但窗口未能自动关闭，关闭窗口后可切换到 Cookie 登录手动粘贴。"
     override val verifyRequired = "需要完成安全验证"
     override val verifyRequiredTitle = "安全核验与验证码"
     override val verifyUrlHint = "当前登录或验证码发送被安全拦截，请在 WebView 或浏览器中打开以下网址完成滑块或人机验证后继续："
@@ -599,6 +623,18 @@ object AccountStringsEn : AccountStrings {
     override val channelEmail = "Sign in with email"
     override val channelPhone = "Sign in with a phone number"
     override val channelCookie = "Sign in with a Cookie"
+    override val channelWebview = "Web sign-in"
+    override val webviewIntro = "Opens the provider's sign-in page in an isolated WebView / WebView2 window and automatically reads credentials (including HttpOnly cookies) to verify your account."
+    override fun webviewHostsDisclosure(hosts: String) = "Credentials will be read from: $hosts"
+    override fun webviewStorageDisclosure(keys: String) = "Also reads localStorage keys: $keys"
+    override val webviewScriptDisclosure = "Note: This provider runs a custom JS extraction script on the target sign-in page to read the session token."
+    override val webviewOpenButton = "Open Web sign-in"
+    override val webviewCancelButton = "Cancel"
+    override val webviewOpening = "Opening web sign-in window. Please complete sign-in there…"
+    override val webviewCancelled = "Web sign-in cancelled"
+    override fun webviewUnavailable(reason: String) = "Couldn't open the sign-in window: $reason"
+    override val webviewOpenInBrowserFallback = "Open in browser & paste Cookie"
+    override val webviewFallbackHint = "If the window doesn't close automatically after signing in, close it and switch to Cookie sign-in."
     override val verifyRequired = "Security verification required"
     override val verifyRequiredTitle = "Security Verification & Captcha"
     override val verifyUrlHint = "Action blocked by security check. Please open the URL in WebView or browser to complete the verification challenge, then continue:"

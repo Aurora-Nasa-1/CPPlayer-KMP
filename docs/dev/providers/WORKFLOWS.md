@@ -1,7 +1,7 @@
 # 分域实现
 
 > 按业务域组合方法：搜索、播放、评论、一起听、MV/DJ、写入、上传、登录。
-> 契约版本 `kmp-sdk-v1` · 更新 2026-12-02
+> 契约版本 `kmp-sdk-v1` · 更新 2026-12-30
 
 逐项签名与能力名见 [SDK_OPERATIONS](SDK_OPERATIONS.md)，字段与默认值见 [SDK_TYPES](SDK_TYPES.md)。
 
@@ -320,12 +320,15 @@ MV 与视频使用独立 ID 类型与能力；相同字符串不说明是同一�
 | `qr.key` | 获取 key |
 | `qr.create` | 用 key 创建二维码 URL |
 | `qr.check` | 用 `key` 轮询；终态成功必须返回正式凭证 |
+| `qr.scan` | 预检「扫别人」得到的二维码（`key` 或 `extraJson.url`）；如需网页确认，返回 `verifyUrl` 与 `challenge=true` |
+| `qr.confirm` | 用户显式二次确认后授权该登录二维码；无直连确认接口时返回 `verifyUrl` 与 `challenge=true` 引导受控网页等待 |
+| `qr.cancel` | 取消待授权扫码会话（可选） |
 | `login.email` | email / password 及所需 challenge；`md5` 表示密码是否已预哈希 |
 | `login.phone` | phone 与 password 或 captcha，按音源支持流程；可选 `countryCode` 为不带 `+` 的 1–4 位数字 |
 | `captcha.send` | phone，用于申请验证码；可选 `countryCode` |
 | `captcha.image` | 返回 `imageBase64`；需要延续挑战会话时可在 `cookie` 中附带临时凭证 |
-| `webview.url` | 获取登录页 URL 与流程状态 |
-| `webview.check` | 以 `sessionId` 等流程标识检查登录结果；终态登录成功时返回正式凭证 |
+| `webview.url` | 获取登录页 URL 与流程状态；支持在 `key`（或 `challenge=true` 时的 `cookie`）中返回 JSON 配置以动态下发 `sessionId`、`cookieUrls`/`cookieDomains`、`cookieKeys`、`requiredCookieKeys`、`completionUrlPrefixes`、`localStorageKeys`、`cookieScript`、`userAgent`、`mode`（零改 wire） |
+| `webview.check` | 以 `sessionId` 等流程标识检查登录结果；`hybrid` 模式下宿主可通过 `challengeCookie` 回传捕获到的 Cookie（含 `localStorage`/`scriptResult` 时为 JSON 串）；终态登录成功时返回正式凭证 |
 | `verify.url` | 获取验证 URL 与 verifyId 等状态 |
 | `verify.check` | 以验证标识检查挑战结果；仅确认挑战通过时不返回正式凭证 |
 | `login.anonymous` | 建立匿名会话所需的上游身份 |
@@ -338,6 +341,60 @@ MV 与视频使用独立 ID 类型与能力；相同字符串不说明是同一�
 - 扫码、验证码发送和安全验证都可能只完成一个步骤。`success` 表示该动作成功；`challenge=true` 表示仍需额外验证。图片验证码中的 `cookie` 只用于当前挑战，由宿主通过后续请求的 `challengeCookie` 回传，不会保存为账号凭证。流程状态通过 `key`、`sessionId` 等显式传递；账号身份必须能在重建后从凭证或上游恢复。
 - `getCurrentAccount` 返回 `loggedIn=true` 时，必须提供非空的 Provider 内部 `userId`；昵称和头像可省略，同时可选返回 `accountType`（账号类型 / 会员等级展示文案，非空白且 ≤128 字符，未知或未区分时为 `null`）与 `expiresAtEpochMs`（账号权益/会员到期时间的 Unix 毫秒时间戳，`0..9007199254740991`，未知、长期有效或无会员有效期时为 `null`）。没有登录态时返回 `loggedIn=false`。上游明确拒绝现有凭证时可返回 `loggedIn=false` 或 `Authentication`。连接失败、超时和上游 5xx 应报告相应失败类别，宿主可保留已知账号作为离线显示。不得用 `loggedIn=false` 代替网络失败。
 - 凭证和挑战数据不写日志，不隐式加入媒体请求。旧会话的结果不能提交到已切换的音源或账号。v1 没有通用的后台凭证更新动作；`getCurrentAccount` 不写回凭证。
+
+### WebView 登录与 Cookie / localStorage 采集
+
+宿主现已支持受控隔离的 WebView 登录窗口，音源可通过静态 `manifest.webviewLogin`（见 [MANIFEST 第 2.2 节](MANIFEST.md#22-webview-登录规则webviewlogin)）或运行时 `webview.url` 动态下发两种方式接入，均不破坏 `kmp-sdk-v1` wire 协议。
+
+#### 1. 三种工作模式
+
+| 模式 | 流程 | 适用场景 |
+|---|---|---|
+| `cookie` | 直接打开 `manifest.webviewLogin.loginUrl` → 读取目标域 Cookie / `localStorage` / `cookieScript` → `CookieLogin.normalize` → `getCurrentAccount` 验活后入库 | 官网网页登录后直取 Cookie / token |
+| `action` | 调 `webview.url` 拿登录页 URL 与 `sessionId` → 打开窗口 → 并行每 2 秒轮询 `webview.check(sessionId)` 直到终态返回正式凭证（关闭窗口时补做一次终态检查） | OAuth / 扫码跳转 / 服务端轮询换票 |
+| `hybrid` | 调 `webview.url` 拿 URL、`sessionId` 与可选动态规则 → 打开窗口 → 捕获结果经 `webview.check(sessionId, challengeCookie)` 回传音源二次换票（若音源返回 `success=true` 且未覆写 `cookie`，直接沿用捕获凭证） | 需要先从网页拿临时票据/Cookie 再由音源换正式凭证 |
+
+#### 2. `webview.url` 动态下发 JSON（零改 wire）
+
+音源可在 `AuthActionResult.key`（或 `challenge=true` 时的 `cookie`）中返回 JSON 对象，动态覆盖 `manifest.webviewLogin` 的对应非空字段；纯文本仍按普通 `sessionId` 处理：
+
+```json
+{
+  "sessionId": "sess-123",
+  "cookieDomains": [".example.com", "music.example.com"],
+  "cookieUrls": ["https://api.example.com"],
+  "cookieKeys": ["sid", "authToken"],
+  "requiredCookieKeys": ["sid", "authToken"],
+  "completionUrlPrefixes": ["https://music.example.com/home"],
+  "localStorageKeys": ["authToken"],
+  "cookieScript": "localStorage.getItem('authToken')",
+  "userAgent": "Mozilla/5.0 ...",
+  "mode": "hybrid"
+}
+```
+
+- `cookieDomains` 会自动规范化为 `https://<domain>` 并与 `cookieUrls` 去重合并；
+- 动态规则须通过与 `manifest.webviewLogin` 相同的 `https://`、键名与长度校验，校验失败时丢弃动态规则但保留合法 `sessionId`；
+- `hybrid` 模式下回传给 `webview.check` 的 `challengeCookie`：仅捕获到 Cookie 时为规范化 `k=v; k=v`；含 `localStorage` 或 `scriptResult` 时为 JSON 对象 `{"cookie":"...","localStorage":{...},"scriptResult":"..."}`。
+
+#### 3. 平台实现与安全边界
+
+| 平台 | 实现方式 | 隔离与提取细节 |
+|---|---|---|
+| Android | 独立 `WebViewLoginActivity`（系统 `android.webkit.WebView` + `CookieManager`） | 仅放行 `https://` 导航；支持读取 `HttpOnly` Cookie；会话前后清理 Cookie 与 `WebStorage`；顶部显示目标域名与「完成」按钮；仅在页面 origin 命中 `cookieUrls` 时执行 `evaluateJavascript` |
+| Desktop（Windows） | 优先拉起 WebView2 Runtime `msedgewebview2.exe` 独立可见 `--app` 窗口（`1100×760`），失败自动顺位回退 `EdgeCore/msedge.exe` → Edge → Chrome | 每次登录独占临时 `--user-data-dir`；经 `Proxy.NO_PROXY` 直连 `127.0.0.1` loopback CDP（极简 Socket WebSocket，无 `java.net.http` / JCEF 新依赖）；支持 `Network.getCookies`（含 `HttpOnly`）、`localStorageKeys` 与 `cookieScript`；结束或取消即终止进程并递归删除临时目录 |
+| Desktop（macOS / Linux） | 按优先级探测 Edge / Chrome / Chromium 可见 `--app` 窗口 + loopback CDP | 无可用 Chromium 内核时返回 `Unavailable`，UI 引导「在系统浏览器打开并改用 Cookie 登录」 |
+
+- **透明告知与防串号**：账号页显式展示将被读取的域名、`localStorage` 键名，以及是否运行自定义 `cookieScript`；登录全程绑定 `ProviderBinding(providerId, generation, credentialRevision)`，途中切源或登出立即取消并丢弃迟到结果；凭证不写入日志、异常消息或媒体请求头。
+- **授权注入白名单**：`qrAuthorizeUrlPrefixes`（修订 5）仅服务于下方「扫别人授权登录」流程，默认留空，不向未显式声明的网页注入当前已登录会话 Cookie。
+
+### 扫别人授权登录与网页等待（修订 5）
+
+- 宿主提供应用内扫码入口（Android：CameraX + ML Kit bundled 离线模型及相册识图；Desktop：ZXing 图片选择解码与粘贴链接兜底）。
+- 扫码后按顺序执行：`QrPayloadRouter` 解析并校验域名 → 调用音源 `qr.scan` 预检 → 弹出二次确认框（展示目标域名与是否临时注入登录态；**未知内容仅展示复制，绝不自动跳转或注入 Cookie**）→ 用户确认后调用 `qr.confirm`。
+- 若音源尚未接入直连确认接口（如网易云上游 Node.js API 未封装移动端确认接口），`qr.scan` / `qr.confirm` 返回 `verifyUrl` + `challenge=true`，宿主进入受控「网页等待」容器：
+  - **Android**（`AuthorizedWebWaitActivity`）：与普通新账号登录 WebView 严格隔离，仅在目标 URL 命中 `webviewLogin.qrAuthorizeUrlPrefixes`（同源 + 路径边界）时临时注入当前已登录 Cookie，进入/退出即清理 Cookie 与 `WebStorage`。
+  - **Desktop**（`DesktopWebViewLogin.launchAuthorizedWait`）：先开 `about:blank`，白名单通过后经 CDP `Network.setCookie` 注入再跳转确认页，关窗即销毁并删除临时目录；若无可用浏览器内核则降级为系统浏览器并显示等待卡片。
 
 ### 扫码轮询
 

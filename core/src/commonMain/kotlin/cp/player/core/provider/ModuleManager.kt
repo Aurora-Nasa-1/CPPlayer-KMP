@@ -298,6 +298,7 @@ class ModuleManager(
                     ?.map { it.trim().lowercase() }
                     ?.filter { it.isNotEmpty() }
                     ?: implementation.loginMethods
+                override val webviewLogin = manifest.webviewLogin ?: implementation.webviewLogin
             }
             if (expectedDirectoryId != null) {
                 require(provider.id == expectedDirectoryId) { "Provider directory must match manifest.id" }

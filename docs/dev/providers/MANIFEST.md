@@ -1,7 +1,7 @@
 # Manifest 与分发
 
 > 安装包结构、`manifest.json` 字段、安装更新事务、商店仓库规范。
-> 契约版本 `kmp-sdk-v1` · 更新 2026-12-02 · 事实源 `ModuleManifest`、`ProviderFactory`、`ModuleManager`、`verifyRepositoryPackage`、`PluginReleaseSelector`
+> 契约版本 `kmp-sdk-v1` · 更新 2026-12-30 · 事实源 `ModuleManifest`、`ProviderFactory`、`ModuleManager`、`verifyRepositoryPackage`、`PluginReleaseSelector`
 
 独立歌词插件不使用此 schema，见 [歌词源插件](../lyrics/LYRICS_PLUGIN.md)。
 
@@ -42,6 +42,8 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | `capabilities` | 安装展示标签，按下节规则映射；不能替代运行期方法能力 |
 | `settingsSchema` | 声明式设置；会话拿到已保存值与默认值组成的只读快照 |
 | `defaultCountryCode` | 音源固定区号；声明后宿主隐藏区号输入并强制用于手机登录/发码；1..4 位数字，例如网易云 `"86"` |
+| `loginMethods` | 可选登录通道声明列表（如 `["qr", "phone", "email", "webview"]`）；宿主自动附带 `cookie` 粘贴登录 |
+| `webviewLogin` | 可选声明式 WebView 登录与授权规则（完整字段表与示例见 [2.2 WebView 登录规则](#22-webview-登录规则webviewlogin)）；零改动 `kmp-sdk-v1` wire 协议，含修订 5 新增的 `qrAuthorizeUrlPrefixes` |
 | `qualityOptions` | 业务音质 key 与应用档位的映射 |
 | `updateUrl` | 可选更新描述地址 |
 | `supportUrl` | 可选音源反馈页，仅允许 `https://`；诊断页「打开音源反馈页」使用 |
@@ -65,6 +67,41 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | SVG 安全边界 | 严格 UTF-8、必须声明 `viewBox`、纯静态自包含 | 禁止 `<script>`、`<foreignObject>`、`<!DOCTYPE>`/`<!ENTITY>`、内联 `on*=` 事件、`javascript:` 与外链 `http(s)://` 资源 |
 | 失败与目录边界 | 目录 `icon` 仅认 `https://`；缺失图标不阻塞播放 | 商店索引因未解包不接受包内相对路径；运行时图标缺失或解码失败静默回退默认图标，不影响安装与播放 |
 
+### 2.2 WebView 登录规则（`webviewLogin`）
+
+`webviewLogin` 允许音源在不改动 `kmp-sdk-v1` wire 协议的前提下，接入宿主受控隔离的 WebView / WebView2 独立可见窗口，并按声明自动读取目标域的 Cookie（含 `HttpOnly`）及可选 `localStorage` / 自定义脚本提取结果。运行时工作流、动态下发与「扫别人授权」见 [WORKFLOWS 第 10 节](WORKFLOWS.md#webview-登录与-cookie--localstorage-采集)。
+
+```json
+{
+  "webviewLogin": {
+    "loginUrl": "https://music.example.com/login",
+    "cookieUrls": ["https://music.example.com", "https://api.example.com"],
+    "cookieKeys": ["MUSIC_U", "__csrf"],
+    "requiredCookieKeys": ["MUSIC_U"],
+    "completionUrlPrefixes": ["https://music.example.com/home"],
+    "qrAuthorizeUrlPrefixes": ["https://music.example.com/qr/confirm"],
+    "localStorageKeys": ["authToken"],
+    "cookieScript": "localStorage.getItem('authToken')",
+    "mode": "cookie"
+  }
+}
+```
+
+| 字段 | 类型 / 缺省 | 约束与语义 |
+|---|---|---|
+| `loginUrl` | 必填 `string` | 登录页入口，仅允许 `https://`（不含 `user`/`password`），长度 ≤ 2048 |
+| `cookieUrls` | `string[]` / `[]` | 采集 Cookie 与限定 JS 提取 origin 的目标 URL（最多 20 项，仅 `https://`）；留空默认取 `loginUrl` 的 origin |
+| `cookieKeys` | `string[]` / `[]` | 仅保留指定键名的 Cookie（最多 64 项，须符合 HTTP header token）；留空保留 `cookieUrls` 下的全部 Cookie |
+| `requiredCookieKeys` | `string[]` / `[]` | 自动判定登录完成必须同时存在的非空键名（同时检查 Cookie 与 `localStorage`，最多 64 项） |
+| `completionUrlPrefixes` | `string[]` / `[]` | 页面跳转到这些 `https://` 前缀之一时立即触发一次抓取并判定完成（最多 20 项） |
+| `qrAuthorizeUrlPrefixes` | `string[]` / `[]` | 修订 5：仅用于「扫别人授权登录」，允许向受控 WebView 注入当前已登录会话 Cookie 的 `https://` 前缀白名单（最多 20 项）；留空默认禁止注入 |
+| `localStorageKeys` | `string[]` / `[]` | 宿主生成只读 JS 从目标 origin 的 `window.localStorage` 读取的键名白名单（最多 64 项，单项非空白且 ≤ 256 字符、禁换行） |
+| `cookieScript` | `string?` / `null` | 可选音源 JS 凭证提取表达式或函数体（长度 ≤ 8192）；仅在页面当前 origin 命中 `cookieUrls` 时执行，UI 会显式告知用户 |
+| `userAgent` | `string?` / `null` | 可选自定义 User-Agent（单行，长度 ≤ 512） |
+| `mode` | `string` / `"cookie"` | `"cookie"`（直取）、`"action"`（`webview.url` + `webview.check`）、`"hybrid"`（打开 `webview.url` 并经 `challengeCookie` 回传捕获结果） |
+
+> 声明了 `webviewLogin` 或 `loginMethods` 含 `"webview"` 时，账号页会自动显示「网页登录」通道，且 `ProviderCapability.WEBVIEW_LOGIN` 标签生效。任意 `http://`、`file://`、`javascript:`、`data:` 或超限配置会在 `loadabilityError` 阶段直接拒载。
+
 ## 3. 能力与音质
 
 manifest 标签以 `ProviderCapability.sdkLabels` 为准。
@@ -74,12 +111,14 @@ manifest 标签以 `ProviderCapability.sdkLabels` 为准。
 | `search` | 标签本身，或 tracks / playlists / albums / artists 的 search 能力之一 |
 | `playback` | 标签本身，或 `tracks.resolve` |
 | `drmPlayback` | 标签本身，或同时声明 `tracks.resolveDrm` 与 `tracks.exchangeLicense` |
+| `webviewLogin` | 标签本身，或声明 `manifest.webviewLogin`，或 `loginMethods` 含 `"webview"` |
 | `lyricsSearch` | 标签本身，或 `lyrics.get` |
 | `userPlaylists` | 标签本身，或 `playlists.user` |
 | `artistExplorer` | 标签本身，或同时声明 `artists.get`、`artists.tracks`、`artists.albums` |
 | `albumExplorer` | 标签本身，或 `albums.get` |
 | `socialFeed` | 标签本身，或 `social.events` / `social.userEvents` 任一 |
 | `messages` | 标签本身，或 `messages.unread` / `messages.contacts` / `messages.conversations` / `messages.history` 任一 |
+| `webviewLogin` | 标签本身，或声明了 `webviewLogin` 规则 / `loginMethods` 含 `"webview"` |
 
 | 规则 | 说明 |
 |---|---|

@@ -806,7 +806,7 @@ Used by: `authenticate`.
 
 | Field | Kotlin | TypeScript | Default | Meaning |
 |---|---|---|---|---|
-| `action` | `String` | `string` | `required` | One of AuthAction's documented action names; required fields depend on the selected flow. |
+| `action` | `String` | `string` | `required` | One of AuthAction's documented action names (including qr.scan, qr.confirm, and qr.cancel for scanning and authorizing another device's login QR code); required fields depend on the selected flow. |
 | `email` | `String?` | `string \| null` | `null` | Authentication email input; never log. |
 | `phone` | `String?` | `string \| null` | `null` | Digits-only phone input; extended binding requests require 4..20 digits. |
 | `password` | `String?` | `string \| null` | `null` | Authentication secret; never log, persist in diagnostics or expose in media headers. |

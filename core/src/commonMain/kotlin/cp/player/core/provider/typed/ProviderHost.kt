@@ -777,6 +777,7 @@ class ProviderHost(
     suspend fun authenticate(request: AuthActionRequest): AuthActionResult {
         require(request.action in setOf(
             AuthAction.QR_KEY, AuthAction.QR_CREATE, AuthAction.QR_CHECK,
+            AuthAction.QR_SCAN, AuthAction.QR_CONFIRM, AuthAction.QR_CANCEL,
             AuthAction.LOGIN_EMAIL, AuthAction.LOGIN_PHONE, AuthAction.CAPTCHA_SEND,
             AuthAction.CAPTCHA_IMAGE, AuthAction.WEBVIEW_URL, AuthAction.WEBVIEW_CHECK,
             AuthAction.VERIFY_URL, AuthAction.VERIFY_CHECK, AuthAction.LOGIN_ANONYMOUS,

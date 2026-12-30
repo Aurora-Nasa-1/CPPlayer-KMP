@@ -624,7 +624,7 @@ export const fieldOverrides = {
   "CommentPage.cursor": "Next opaque token. When comments.page is used, an empty token is a real value, not null.",
   "CommentFloorRequest.time": "Numeric floor cursor; use 0 for the first page and echo nextTime thereafter.",
   "PostCommentRequest.content": "Nonblank comment text, at most 4096 UTF-16 code units at the host boundary; the application applies its own editor limit.",
-  "AuthActionRequest.action": "One of AuthAction's documented action names; required fields depend on the selected flow.",
+  "AuthActionRequest.action": "One of AuthAction's documented action names (including qr.scan, qr.confirm, and qr.cancel for scanning and authorizing another device's login QR code); required fields depend on the selected flow.",
   "AuthActionRequest.countryCode": "Optional digits-only calling-country code for login.phone or captcha.send, 1..4 digits without '+'. Omission preserves the provider default (86 for the existing NetEase flow).",
   "AuthActionRequest.md5": "Whether the supplied password is already MD5-hashed; this is not a file checksum.",
   "AccountSession.loggedIn": "Whether the provider confirms the current session is authenticated. Do not infer validity from the presence of a credential.",

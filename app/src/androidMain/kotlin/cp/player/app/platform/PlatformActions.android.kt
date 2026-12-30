@@ -315,6 +315,90 @@ actual fun openWebview(url: String, title: String?) {
     } catch (_: Exception) {}
 }
 
+actual suspend fun launchWebViewLogin(request: WebViewLoginRequest): WebViewLoginResult {
+    val ctx = ctxOrNull ?: return WebViewLoginResult.Unavailable("Android Context 未就绪")
+    if (!request.url.startsWith("https://", ignoreCase = true)) {
+        return WebViewLoginResult.Unavailable("仅支持 https:// 登录地址")
+    }
+    val (token, session) = WebViewLoginBridge.register(request)
+    return try {
+        WebViewLoginActivity.start(ctx, token)
+        session.deferred.await()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        WebViewLoginBridge.cancel(token)
+        throw e
+    } catch (e: Exception) {
+        WebViewLoginBridge.complete(token, WebViewLoginResult.Unavailable(e.message ?: "无法打开 WebView"))
+        session.deferred.await()
+    } finally {
+        if (!session.deferred.isCompleted) {
+            WebViewLoginBridge.cancel(token)
+        }
+    }
+}
+
+actual val supportsCameraQrScan: Boolean = true
+
+actual suspend fun scanQrCodeWithCamera(): QrScanCaptureResult {
+    val ctx = ctxOrNull ?: return QrScanCaptureResult.Unavailable("Android Context 未就绪")
+    val (token, session) = QrScanBridge.register(QrScanBridge.MODE_CAMERA)
+    return try {
+        QrScanActivity.start(ctx, token, QrScanBridge.MODE_CAMERA)
+        session.deferred.await()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        QrScanBridge.cancel(token)
+        throw e
+    } catch (e: Exception) {
+        QrScanBridge.complete(token, QrScanCaptureResult.Unavailable(e.message ?: "无法打开扫码页"))
+        session.deferred.await()
+    } finally {
+        if (!session.deferred.isCompleted) {
+            QrScanBridge.cancel(token)
+        }
+    }
+}
+
+actual suspend fun decodeQrCodeFromImageFile(): QrScanCaptureResult {
+    val ctx = ctxOrNull ?: return QrScanCaptureResult.Unavailable("Android Context 未就绪")
+    val (token, session) = QrScanBridge.register(QrScanBridge.MODE_GALLERY)
+    return try {
+        QrScanActivity.start(ctx, token, QrScanBridge.MODE_GALLERY)
+        session.deferred.await()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        QrScanBridge.cancel(token)
+        throw e
+    } catch (e: Exception) {
+        QrScanBridge.complete(token, QrScanCaptureResult.Unavailable(e.message ?: "无法打开相册扫码"))
+        session.deferred.await()
+    } finally {
+        if (!session.deferred.isCompleted) {
+            QrScanBridge.cancel(token)
+        }
+    }
+}
+
+actual suspend fun launchAuthorizedWebWait(request: AuthorizedWebWaitRequest): AuthorizedWebWaitResult {
+    val ctx = ctxOrNull ?: return AuthorizedWebWaitResult.Unavailable("Android Context 未就绪")
+    if (!request.url.startsWith("https://", ignoreCase = true)) {
+        return AuthorizedWebWaitResult.Unavailable("仅支持 https:// 授权链接")
+    }
+    val (token, session) = AuthorizedWebWaitBridge.register(request)
+    return try {
+        AuthorizedWebWaitActivity.start(ctx, token)
+        session.deferred.await()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        AuthorizedWebWaitBridge.cancel(token)
+        throw e
+    } catch (e: Exception) {
+        AuthorizedWebWaitBridge.complete(token, AuthorizedWebWaitResult.Unavailable(e.message ?: "无法打开授权网页"))
+        session.deferred.await()
+    } finally {
+        if (!session.deferred.isCompleted) {
+            AuthorizedWebWaitBridge.cancel(token)
+        }
+    }
+}
+
 
 actual suspend fun downloadUpdate(url: String, fileName: String): Boolean =
     downloadAndInstallUpdate(

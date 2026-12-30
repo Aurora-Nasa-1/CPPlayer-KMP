@@ -31,9 +31,11 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -41,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -138,6 +141,9 @@ class AccountScreen : RoutePage {
         val qrRestored by model.qrRestored.collectAsState()
         val accounts by model.accounts.collectAsState()
         val showForm by model.showForm.collectAsState()
+        val pendingQrAuth by model.pendingQrAuth.collectAsState()
+        val webWaitState by model.webWaitState.collectAsState()
+        val showScanSheet by model.showScanSheet.collectAsState()
 
         val confirm = rememberConfirmState()
         @Suppress("DEPRECATION")
@@ -198,6 +204,15 @@ class AccountScreen : RoutePage {
                     )
                 }
 
+                webWaitState?.let { wait ->
+                    AuthorizedWebWaitCard(
+                        state = wait,
+                        onReopen = { model.reopenWebWaitInBrowser() },
+                        onComplete = { model.completeWebWaitManually() },
+                        onCancel = { model.cancelWebWait() },
+                    )
+                }
+
                 if (qrRestored && (!isLogged || showForm)) {
                     SettingsNote(s.account.qrRestored, emphasis = SettingsNoteEmphasis.WARNING)
                 }
@@ -243,6 +258,30 @@ class AccountScreen : RoutePage {
                             expiresAtEpochMs = me.expiresAtEpochMs,
                             onOpenProfile = { navigator.push(AppRoute.UserProfile(me.uid, me.nickname, me.resourceId)) },
                             onOpenMessages = { navigator.push(AppRoute.Messages) },
+                        )
+                    }
+
+                    // 扫一扫授权其他设备（支持相机、选图、粘贴链接）
+                    SettingsSection("扫一扫授权") {
+                        SettingsClickItem(
+                            title = "扫描二维码",
+                            subtitle = if (model.canCameraScan) {
+                                "使用相机扫码、从相册选图或粘贴链接，为其他设备授权登录"
+                            } else {
+                                "选择二维码图片或粘贴链接，为其他设备授权登录"
+                            },
+                            icon = Icons.Filled.QrCodeScanner,
+                            index = 0,
+                            total = 1,
+                            onClick = { model.openScanSheet() },
+                            trailingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(CpIconSize.inline),
+                                )
+                            },
                         )
                     }
 
@@ -469,8 +508,199 @@ class AccountScreen : RoutePage {
             }
         }
 
+        if (showScanSheet) {
+            QrScanActionDialog(
+                canCameraScan = model.canCameraScan,
+                onCameraScan = { model.startCameraQrScan() },
+                onPickImage = { model.pickQrImageAndScan() },
+                onSubmitText = { model.submitPastedQrPayload(it) },
+                onDismiss = { model.closeScanSheet() },
+            )
+        }
+
+        pendingQrAuth?.let { pending ->
+            PendingQrAuthDialog(
+                pending = pending,
+                currentAccountName = profile?.nickname?.takeIf { it.isNotBlank() } ?: provider?.name.orEmpty(),
+                onConfirm = { model.confirmPendingQrAuth() },
+                onCopyRaw = {
+                    clipboardManager.setText(AnnotatedString(pending.rawPayload))
+                    model.message.value = "已复制二维码内容"
+                },
+                onDismiss = { model.dismissPendingQrAuth() },
+            )
+        }
+
         CpConfirmHost(confirm)
     }
+}
+
+@Composable
+private fun AuthorizedWebWaitCard(
+    state: cp.player.app.presentation.account.AccountPresenter.WebWaitState,
+    onReopen: () -> Unit,
+    onComplete: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(CpSpacing.formRowHorizontal),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(CpIconSize.inline),
+                )
+                CpText(
+                    text = state.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            if (state.host.isNotBlank()) {
+                CpText(
+                    text = "目标域: ${state.host}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                )
+            }
+            CpText(
+                text = state.statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalButton(onClick = onComplete) {
+                    CpText("我已完成")
+                }
+                OutlinedButton(onClick = onReopen) {
+                    CpText(if (state.fallbackBrowserOnly) "打开浏览器" else "重新打开")
+                }
+                TextButton(onClick = onCancel) {
+                    CpText("取消")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrScanActionDialog(
+    canCameraScan: Boolean,
+    onCameraScan: () -> Unit,
+    onPickImage: () -> Unit,
+    onSubmitText: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var pasted by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { CpText("扫一扫授权") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (canCameraScan) {
+                    Button(onClick = onCameraScan, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.QrCodeScanner, null, Modifier.size(CpIconSize.inline))
+                        Spacer(Modifier.width(8.dp))
+                        CpText("使用相机扫码")
+                    }
+                }
+                OutlinedButton(onClick = onPickImage, modifier = Modifier.fillMaxWidth()) {
+                    CpText(if (canCameraScan) "从相册选择二维码图片" else "选择本地二维码图片")
+                }
+                OutlinedTextField(
+                    value = pasted,
+                    onValueChange = { pasted = it },
+                    label = { CpText("或粘贴二维码链接 / 文本") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSubmitText(pasted) },
+                enabled = pasted.isNotBlank(),
+            ) {
+                CpText("解析")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                CpText("取消")
+            }
+        },
+    )
+}
+
+@Composable
+private fun PendingQrAuthDialog(
+    pending: cp.player.app.presentation.account.AccountPresenter.PendingQrAuthorization,
+    currentAccountName: String,
+    onConfirm: () -> Unit,
+    onCopyRaw: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { CpText(pending.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pending.isUnknown) {
+                    CpText("该二维码不在受信任授权白名单中，不会自动跳转或携带登录态。")
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = cpNestedSurface(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CpText(
+                            text = pending.rawPayload,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                } else {
+                    CpText("目标域名：${pending.targetHost}")
+                    if (currentAccountName.isNotBlank()) {
+                        CpText("当前账号：$currentAccountName")
+                    }
+                    CpText(
+                        text = if (pending.injectCookie) {
+                            "点击确认后将在受控网页中临时携带当前账号登录态，由你在官方页面完成确认；关闭后立即清理。"
+                        } else {
+                            "点击确认后将打开官方确认页等待完成（当前未注入登录 Cookie，可在页面中手动核验）。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (pending.isUnknown) {
+                TextButton(onClick = onCopyRaw) { CpText("复制内容") }
+            } else {
+                Button(onClick = onConfirm) { CpText("进入网页确认") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { CpText(if (pending.isUnknown) "关闭" else "取消") }
+        },
+    )
 }
 
 /** 认证失败或需要人工恢复操作时的提示卡片。 */
@@ -839,6 +1069,14 @@ class AccountScreenModel(account: AccountStrings) : ViewModel() {
     val captchaImage get() = presenter.captchaImage
     val imageCaptcha get() = presenter.imageCaptcha
     val verifyUrl get() = presenter.verifyUrl
+    val webviewRule get() = presenter.webviewRule
+    val webviewHostDisclosure get() = presenter.webviewHostDisclosure
+    val webviewInProgress get() = presenter.webviewInProgress
+    val webviewUnavailableUrl get() = presenter.webviewUnavailableUrl
+    val canCameraScan: Boolean get() = presenter.canCameraScan
+    val pendingQrAuth get() = presenter.pendingQrAuth
+    val webWaitState get() = presenter.webWaitState
+    val showScanSheet get() = presenter.showScanSheet
     val recovery get() = presenter.recovery
     val canRetry get() = presenter.canRetry
 
@@ -846,6 +1084,19 @@ class AccountScreenModel(account: AccountStrings) : ViewModel() {
     fun setChannel(channel: LoginChannel) = presenter.setChannel(channel)
     fun openVerifyUrl() = presenter.openVerifyUrl()
     fun clearVerifyUrl() = presenter.clearVerifyUrl()
+    fun startWebViewLogin() = presenter.startWebViewLogin()
+    fun cancelWebViewLogin() = presenter.cancelWebViewLogin()
+    fun openWebViewFallbackInBrowser() = presenter.openWebViewFallbackInBrowser()
+    fun openScanSheet() = presenter.openScanSheet()
+    fun closeScanSheet() = presenter.closeScanSheet()
+    fun startCameraQrScan() = presenter.startCameraQrScan()
+    fun pickQrImageAndScan() = presenter.pickQrImageAndScan()
+    fun submitPastedQrPayload(raw: String) = presenter.submitPastedQrPayload(raw)
+    fun confirmPendingQrAuth() = presenter.confirmPendingQrAuth()
+    fun dismissPendingQrAuth() = presenter.dismissPendingQrAuth()
+    fun reopenWebWaitInBrowser() = presenter.reopenWebWaitInBrowser()
+    fun completeWebWaitManually() = presenter.completeWebWaitManually()
+    fun cancelWebWait() = presenter.cancelWebWait()
     fun retryLastAuth() = presenter.retryLast()
     fun clearRecovery() = presenter.clearRecovery()
     fun fetchCaptchaImage() = presenter.fetchCaptchaImage()
