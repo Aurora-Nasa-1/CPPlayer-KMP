@@ -115,9 +115,6 @@ fun Char.appScript(): TextScript = when {
     else -> TextScript.OTHER
 }
 
-/** 这段文本里有没有汉字（用于「整段是不是中文」的判定，见 `JapaneseText.kt`）。 */
-fun String.containsHan(): Boolean = any { it.isHan() }
-
 /**
  * 主题装配好的「非默认字体」，即除 Google Sans Flex 之外的两款。
  *

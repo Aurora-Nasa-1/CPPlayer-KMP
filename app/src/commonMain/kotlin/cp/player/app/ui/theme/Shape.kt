@@ -436,18 +436,5 @@ object CpShapes {
     @ReadOnlyComposable
     fun sheetShape(): CornerBasedShape =
         if (LocalSmoothCornersEnabled.current) smoothSheet else sheet
-
-    /**
-     * 迷你播放器：贴底悬浮，**上圆下略方**。
-     *
-     * 不对称是刻意的：它贴在内容底部、与屏幕边缘相接，四角全圆会显得"浮在半空"。
-     * 上角 28dp 与主卡片（`shapes.extraLarge`）一致，下角 16dp 收一档。
-     */
-    val miniPlayer = RoundedCornerShape(
-        topStart = 28.dp,
-        topEnd = 28.dp,
-        bottomStart = 16.dp,
-        bottomEnd = 16.dp,
-    )
 }
 

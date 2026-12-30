@@ -29,8 +29,8 @@ object CpSurfaceTokens {
      * 与 `DesktopTitleBar` 取同一个角色（`surfaceContainerLow`）：两者在窗口左上角相接，
      * **同色才连成一整块外壳**，否则就是两个色块拼在窗口里。
      *
-     * 层级上低于 [standardCard]、高于 [canvas] —— 导航属于背景级，浮起层留给内容卡片。
-     * 侧栏一旦取 [standardCard]，浅色下它会成为整窗最大最亮的一块白，把视线从内容上拽走，
+     * 层级上低于 [groupedCard]、高于 [canvas] —— 导航属于背景级，浮起层留给内容卡片。
+     * 侧栏一旦取 [groupedCard]，浅色下它会成为整窗最大最亮的一块白，把视线从内容上拽走，
      * 层级正好反了。这条只给「常驻」chrome 用，临时浮层仍走 [overlay]。
      */
     @Composable
@@ -45,11 +45,7 @@ object CpSurfaceTokens {
         return base.copy(alpha = alpha)
     }
 
-    /** 模式 A 内容流卡片：浮于 [canvas] 之上。 */
-    @Composable
-    fun standardCard(): Color = cardSurface()
-
-    /** 模式 B 分组卡片 (BentoCard)：与 [standardCard] 同阶。 */
+    /** 分组卡片 (BentoCard)：浮于 [canvas] 之上。 */
     @Composable
     fun groupedCard(): Color = cardSurface()
 

@@ -79,14 +79,9 @@ internal class LiquidSceneBackdrop(
 internal val LocalLiquidSceneBackdrop = compositionLocalOf<LiquidSceneBackdrop?> { null }
 
 /**
- * 定位完即删，不要留在主干。
- *
- * 为什么不直接量「整帧」：Skia 的 `record {}` 只是录 picture，真正的光栅化/模糊可能延到
- * `drawLayer` 甚至本帧末尾才发生，所以录制与回放必须分开记账，否则会把成本记到错的槽位。
- * 每 [ReportEveryDraws] 次页面绘制打一行（`draws=` 是这期间的绘制次数，除以它才是每秒帧数）。
+ * 流体玻璃视觉预设（着色透明度、上下高光边与反光光泽强度）。
  */
 internal enum class LiquidGlassPreset(
-    val blurDp: Dp,
     val lightTintAlpha: Float,
     val darkTintAlpha: Float,
     val pureBlackTintAlpha: Float,
@@ -98,7 +93,6 @@ internal enum class LiquidGlassPreset(
 ) {
     /** 标题栏、侧栏、底栏、吸顶顶栏等外壳导航区域 */
     Chrome(
-        blurDp = 24.dp,
         lightTintAlpha = 0.56f,
         darkTintAlpha = 0.50f,
         pureBlackTintAlpha = 0.62f,
@@ -111,7 +105,6 @@ internal enum class LiquidGlassPreset(
 
     /** 页面内容卡片、分组块、列表项 */
     Card(
-        blurDp = 20.dp,
         lightTintAlpha = 0.58f,
         darkTintAlpha = 0.48f,
         pureBlackTintAlpha = 0.58f,
@@ -124,7 +117,6 @@ internal enum class LiquidGlassPreset(
 
     /** 悬浮播放条、操作胶囊、弹窗、按钮等高浮起控件 */
     Floating(
-        blurDp = 26.dp,
         lightTintAlpha = 0.68f,
         darkTintAlpha = 0.58f,
         pureBlackTintAlpha = 0.68f,

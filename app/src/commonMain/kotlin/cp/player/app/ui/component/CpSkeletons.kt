@@ -4,13 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -95,94 +93,9 @@ fun CpSectionHeaderSkeleton(
 }
 
 /**
- * 详情页 hero（专辑）：居中封面 + 标题 + 元信息药丸 + 摘要 + 主拆分按钮 + 次级胶囊。
- *
- * 与 [AlbumHeader] 同构：桌面双栏左栏与移动单栏均采用纵向居中 Hero 排版，
- * 避免加载结束切换瞬间布局跳变。
- *
- * @param wide 与 `isDetailVisible` 同源，调用方传入。
- * @param coverSize 宽屏封面边长 —— 专辑 208dp；若无封面，传 0 即整块省略。
- */
-@Composable
-fun CpDetailHeroSkeleton(
-    wide: Boolean,
-    modifier: Modifier = Modifier,
-    coverSize: Dp = 208.dp,
-    coverCorner: Dp = 28.dp,
-) {
-    val hasCover = coverSize > 0.dp
-    Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (hasCover) {
-            val coverMod = if (wide) {
-                Modifier.size(coverSize)
-            } else {
-                // ⚠️ `widthIn` 必须在 `fillMaxWidth` **之前**，否则约束已被钉死、
-                // `widthIn` 变成空操作（同 [AlbumHeader] 里那条注释）。
-                Modifier
-                    .widthIn(max = 280.dp)
-                    .fillMaxWidth(0.62f)
-                    .aspectRatio(1f)
-            }
-            CpShimmerBox(
-                modifier = coverMod,
-                shape = RoundedCornerShape(coverCorner),
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-        CpShimmerBox(
-            modifier = Modifier.fillMaxWidth(0.62f).height(28.dp),
-            shape = MaterialTheme.shapes.small,
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CpShimmerBox(
-                modifier = Modifier.width(88.dp).height(24.dp),
-                shape = CircleShape,
-            )
-            CpShimmerBox(
-                modifier = Modifier.width(104.dp).height(24.dp),
-                shape = CircleShape,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        TextBlockSkeleton(lines = 3, lastLineFraction = 0.55f)
-        Spacer(Modifier.height(16.dp))
-        CpShimmerBox(
-            modifier = Modifier.fillMaxWidth().height(if (wide) 56.dp else 52.dp),
-            shape = CircleShape,
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CpShimmerBox(
-                modifier = Modifier.width(108.dp).height(40.dp),
-                shape = CircleShape,
-            )
-            CpShimmerBox(
-                modifier = Modifier.width(104.dp).height(40.dp),
-                shape = CircleShape,
-            )
-            CpShimmerBox(
-                modifier = Modifier.width(96.dp).height(40.dp),
-                shape = CircleShape,
-            )
-        }
-    }
-}
-
-/**
  * 歌单详情页窄屏 hero：主播放双胶囊 + 次级动作轨。
  *
- * 与 [CpDetailHeroSkeleton] 不同 —— 歌单详情的标题在顶栏，hero 里**没有封面也没有
- * 标题**，只有两排练动作按钮。硬套「封面 + 标题」那套会让加载结束后整块塌掉一半。
+ * 歌单详情的标题在顶栏，hero 里**没有封面也没有标题**，只有两排动作按钮。
  */
 @Composable
 fun CpPlaylistHeroSkeleton(modifier: Modifier = Modifier) {

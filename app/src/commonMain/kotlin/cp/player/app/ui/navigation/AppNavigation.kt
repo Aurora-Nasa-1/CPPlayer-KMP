@@ -218,22 +218,6 @@ internal class MainContentAppNavigator(
 }
 
 @Composable
-internal fun ProvideAppNavigator(
-    navigator: CpNavStack<AppNavKey>,
-    rootNavigator: CpNavStack<AppNavKey> = navigator,
-    content: @Composable () -> Unit,
-) {
-    val playerOverlay = LocalPlayerOverlayController.current
-    val appNavigator = remember(navigator, rootNavigator, playerOverlay) {
-        CpNavAppNavigator(navigator, rootNavigator, playerOverlay)
-    }
-    CompositionLocalProvider(
-        LocalAppNavigator provides appNavigator,
-        content = content,
-    )
-}
-
-@Composable
 internal fun ProvideMainAppNavigator(
     mainNav: MainNavState,
     rootNavigator: CpNavStack<AppNavKey>?,

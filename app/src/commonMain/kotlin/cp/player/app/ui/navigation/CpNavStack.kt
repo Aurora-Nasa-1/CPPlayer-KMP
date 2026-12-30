@@ -347,11 +347,6 @@ internal fun Modifier.routeTransitionBackdrop(activeKey: Any?): Modifier {
     }
 }
 
-/** 桌面面板历史调用名，统一走 [routeTransitionBackdrop]，不再按页面类型打补丁。 */
-@Composable
-internal fun Modifier.playlistTransitionScrim(activeKey: Any?): Modifier =
-    routeTransitionBackdrop(activeKey)
-
 /**
  * 渲染一串**已装饰**的 [NavEntry]（Nav3 多栈 / 单栈共用的显示宿主）。
  *

@@ -96,7 +96,6 @@ object CpSpacing {
     val desktopFocusHeight = 280.dp
     val wideMusicCardHeight = 216.dp
     val musicGap = 12.dp
-    val musicShortcutHeight = 88.dp
 
     // ======================================================== 页面级：表单页
     //

@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import cp.player.app.ui.util.DesktopShell
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -281,130 +280,6 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWindowFrameOve
         cornerRadius = CornerRadius(12f, 12f),
         style = Stroke(width = edge * 2f),
     )
-}
-
-/**
- * 物理滑落主雨滴状态（桌面端用来擦除持久雾气纹理并绘制真实倒置透镜雨滴）。
- */
-internal class HeroRaindrop(
-    var x: Float,
-    var y: Float,
-    var vy: Float,
-    var radius: Float,
-    var stickTimer: Float,
-    var wobblePhase: Float,
-    var wobbleFreq: Float,
-    var prevX: Float,
-    var prevY: Float,
-    var trailAlpha: Float,
-)
-
-internal fun createHeroRaindrop(rng: Random, startRandomY: Boolean): HeroRaindrop {
-    val x = rng.nextFloat() * 0.98f + 0.01f
-    val y = if (startRandomY) rng.nextFloat() else -0.02f - rng.nextFloat() * 0.14f
-    val r = 0.0042f + rng.nextFloat() * rng.nextFloat() * 0.0068f
-    return HeroRaindrop(
-        x = x,
-        y = y,
-        vy = 0.004f + rng.nextFloat() * 0.016f,
-        radius = r,
-        stickTimer = if (startRandomY) rng.nextFloat() * 1.4f else rng.nextFloat() * 0.5f,
-        wobblePhase = rng.nextFloat() * (PI.toFloat() * 2f),
-        wobbleFreq = 6f + rng.nextFloat() * 9f,
-        prevX = x,
-        prevY = y,
-        trailAlpha = 0.55f + rng.nextFloat() * 0.45f,
-    )
-}
-
-internal fun stepHeroRaindrops(
-    drops: MutableList<HeroRaindrop>,
-    targetCount: Int,
-    intensityFactor: Float,
-    dt: Float,
-    aspect: Float,
-    rng: Random,
-    onEraseSegment: (x0: Float, y0: Float, x1: Float, y1: Float, radiusNorm: Float, strength: Float) -> Unit,
-) {
-    while (drops.size < targetCount) {
-        drops.add(createHeroRaindrop(rng, startRandomY = drops.size < targetCount / 2))
-    }
-    if (drops.size > targetCount) {
-        drops.subList(targetCount, drops.size).clear()
-    }
-
-    val safeAspect = aspect.coerceIn(0.4f, 3.2f)
-    val gravity = (0.068f + 0.048f * intensityFactor)
-
-    for (i in drops.indices) {
-        val d = drops[i]
-        d.prevX = d.x
-        d.prevY = d.y
-
-        if (d.stickTimer > 0f) {
-            d.stickTimer -= dt
-            // 表面张力积聚期间微弱下滑与增重
-            d.vy *= 0.85f
-            d.radius = (d.radius + dt * 0.00018f * intensityFactor).coerceAtMost(0.0125f)
-            if (d.stickTimer <= 0f) {
-                d.vy = (0.032f + d.radius * 5.2f) * (0.78f + rng.nextFloat() * 0.55f)
-            }
-        } else {
-            d.vy = (d.vy + gravity * (0.7f + d.radius * 45f) * dt).coerceAtMost(0.28f * intensityFactor)
-            d.y += d.vy * dt
-            // 横向表面张力抖动（贴近玻璃真实不规则轨迹）
-            val wobble = sin(d.y * d.wobbleFreq * 3.1f + d.wobblePhase) *
-                cos(d.y * 19.0f + d.wobblePhase * 0.7f)
-            d.x += (wobble * 0.0095f * d.vy) / safeAspect
-            d.x = d.x.coerceIn(0.005f, 0.995f)
-
-            // 随机触发「停-滑-停」停顿
-            val stickChance = dt * (0.45f - d.radius * 18f).coerceAtLeast(0.08f)
-            if (rng.nextFloat() < stickChance) {
-                d.stickTimer = 0.25f + rng.nextFloat() * 1.15f
-                d.vy *= 0.2f
-            }
-
-            // 沿轨迹擦除持久雾气
-            if (d.y in 0f..1.04f && (abs(d.y - d.prevY) > 0.0004f || abs(d.x - d.prevX) > 0.0004f)) {
-                onEraseSegment(
-                    d.prevX,
-                    d.prevY,
-                    d.x,
-                    d.y,
-                    d.radius * 1.55f,
-                    (0.45f + d.radius * 36f).coerceIn(0.45f, 0.92f) * d.trailAlpha,
-                )
-            }
-        }
-
-        if (d.y > 1.09f) {
-            drops[i] = createHeroRaindrop(rng, startRandomY = false)
-        }
-    }
-
-    // 轻量合并：近距离水滴吞并，变大并突然加速滑落
-    for (i in drops.indices) {
-        val a = drops[i]
-        if (a.y < 0f || a.y > 1f) continue
-        for (j in i + 1 until drops.size) {
-            val b = drops[j]
-            if (b.y < 0f || b.y > 1f) continue
-            val dx = (a.x - b.x) * safeAspect
-            val dy = a.y - b.y
-            val mergeDist = (a.radius + b.radius) * 1.18f
-            if (dx * dx + dy * dy < mergeDist * mergeDist) {
-                val big = if (a.radius >= b.radius) a else b
-                val small = if (a.radius >= b.radius) b else a
-                val newR = kotlin.math.sqrt(big.radius * big.radius + small.radius * small.radius * 0.85f)
-                    .coerceAtMost(0.0135f)
-                big.radius = newR
-                big.stickTimer = 0f
-                big.vy = maxOf(big.vy, small.vy) + 0.045f
-                drops[if (small === a) i else j] = createHeroRaindrop(rng, startRandomY = false)
-            }
-        }
-    }
 }
 
 private data class FallbackBokeh(

@@ -18,9 +18,6 @@ object UiEvents {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    private val _createPlaylistEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val createPlaylistEvents: SharedFlow<Unit> = _createPlaylistEvents.asSharedFlow()
-
     // 弹层自己会给每个动作发一条反馈，页面回调里往往也有一条同样的提示。
     // 600ms 内相同文案只显示一次，避免 Snackbar 连着弹两遍。
     private var lastMessage: String? = null
@@ -34,10 +31,5 @@ object UiEvents {
         lastMessage = message
         lastMessageAt = now
         _messages.tryEmit(message)
-    }
-
-    /** 触发打开新建歌单对话框。 */
-    fun triggerCreatePlaylist() {
-        _createPlaylistEvents.tryEmit(Unit)
     }
 }

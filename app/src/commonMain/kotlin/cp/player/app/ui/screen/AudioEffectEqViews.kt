@@ -147,12 +147,6 @@ internal fun EqualizerViewBody(
 
 internal fun slidersPageCount(bandCount: Int): Int = ((bandCount + 4) / 5).coerceAtLeast(1)
 
-internal fun bandsForSlidersPage(bands: List<EqBand>, page: Int): List<EqBand> {
-    if (bands.size <= 5) return bands
-    val start = slidersPageStart(page, bands.size)
-    return bands.drop(start).take(5)
-}
-
 internal fun slidersPageStart(page: Int, bandCount: Int): Int =
     if (bandCount <= 5) 0 else page.coerceAtLeast(0) * 5
 

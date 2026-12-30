@@ -118,13 +118,6 @@ internal object DesktopSkiaLifecycle {
         applyGlobalSkiaLimitsOnce()
     }
 
-    fun registerFrameRequester(requestFrame: () -> Unit) {
-        if (attachedFrameRequester == null) {
-            attachedFrameRequester = requestFrame
-            WindowsLowLatency.setFrameRequester(requestFrame)
-        }
-    }
-
     /**
      * 每帧绘制前钩子（运行在渲染线程）。
      * 用于向驱动层（NVIDIA Reflex / AMD Radeon Anti-Lag 2）注入帧前低延迟同步与帧起止标记。

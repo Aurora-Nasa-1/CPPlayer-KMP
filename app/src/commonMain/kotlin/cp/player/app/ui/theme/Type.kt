@@ -155,18 +155,6 @@ object CpText {
     //      表现是「同一个页面里两套字体」。
     //   代价是它们变成 @Composable（要读 MaterialTheme.typography），只能在 composable 里取。
 
-    val displaySmallEmphasized: TextStyle
-        @Composable
-        get() = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium)
-
-    val headlineLargeEmphasized: TextStyle
-        @Composable
-        get() = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Medium)
-
-    val headlineMediumEmphasized: TextStyle
-        @Composable
-        get() = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium)
-
     val headlineSmallEmphasized: TextStyle
         @Composable
         get() = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium)
@@ -200,35 +188,6 @@ object CpText {
         get() = MaterialTheme.typography.bodyMedium.copy(
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.25.sp,
-        )
-
-    /**
-     * 首页时间感知问候抬头（34sp Bold）：建立 M3E 编辑式刊头第一眼层级。
-     */
-    val displayHero: TextStyle
-        @Composable
-        get() = MaterialTheme.typography.headlineLarge.copy(
-            fontSize = 34.sp,
-            lineHeight = 42.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp,
-        )
-
-    /** Hero 统计大数字（50sp Black）。 */
-    val displayMetric: TextStyle
-        @Composable
-        get() = MaterialTheme.typography.displayMedium.copy(
-            fontSize = 50.sp,
-            lineHeight = 54.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-0.8).sp,
-        )
-
-    val headlineLargeBlack: TextStyle
-        @Composable
-        get() = MaterialTheme.typography.headlineLarge.copy(
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.4).sp,
         )
 
     val headlineMediumBold: TextStyle
@@ -317,9 +276,6 @@ data class CpPlayerTitle(val main: String, val version: String = "") {
     private val isCjk: Boolean = cleanMain.isNotEmpty() && cleanMain.all { ch ->
         ch.isHan() || ch.isKana() || ch in '\uAC00'..'\uD7A3' || ch == '\u30FC' || ch == '\uFF70'
     }
-
-    val isShortCjk: Boolean get() = cleanMain.length in 1..6 && isCjk
-    val isLongCjk: Boolean get() = cleanMain.length > 6 && isCjk
 
     val boldColumns: Int?
         get() = if (!isCjk) null else when (cleanMain.length) {

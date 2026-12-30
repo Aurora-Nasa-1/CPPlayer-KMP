@@ -446,7 +446,7 @@ private fun MainNavHost(
                             switch == MainSwitch.PrimaryTab ->
                                 pageTransitions.sharedAxisX(isPop = tabDirection < 0)
                             // 侧栏 / 导航轨切到另一个目的地：同级淡入淡出，不再是「压在三个主界面上」。
-                            switch == MainSwitch.Destination -> pageTransitions.desktopPane(toTabs = false)
+                            switch == MainSwitch.Destination -> pageTransitions.desktopPane()
                             isDesktopRoute ->
                                 if (!isPop && to == PageMotion.Playlist) {
                                     // 仅桌面端进入歌单详情/每日推荐时配合 CoverFlight 落位。

@@ -68,7 +68,7 @@ internal fun MacosTrafficLights(
     val dotSize = if (compact) 11.dp else 12.dp
     val spacing = if (compact) 6.dp else 8.dp
     val startPad = if (compact) 4.dp else 14.dp
-    val endPad = if (compact) 6.dp else 6.dp
+    val endPad = 6.dp
 
     Row(
         modifier = modifier

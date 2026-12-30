@@ -57,7 +57,6 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightSource
-import cp.player.app.ui.component.BentoCard
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
@@ -300,42 +299,18 @@ private fun BannerDots(
 internal fun HomeSectionCard(
     title: String,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    contained: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    if (!contained) {
-        Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            SectionTitleRow(
-                title = title,
-                subtitle = subtitle,
-                trailing = trailing,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().padding(contentPadding)) { content() }
-        }
-        return
-    }
-    BentoCard(
-        modifier = modifier.fillMaxWidth(),
-        containerColor = cpCardSurface(),
-        contentPadding = PaddingValues(bottom = 18.dp),
-        fillHeight = false,
-        // 激活预留的浮起层级：分组卡在非玻璃下补淡描边 + 轻阴影（浅 4dp / 深 1dp），
-        // 与开放媒体墙拉开 L1/L0 层级；玻璃模式不加阴影，走模糊 + 玻璃描边（BentoCard 内部分支）。
-        elevated = true,
-    ) {
+    Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         SectionTitleRow(
             title = title,
-            subtitle = subtitle,
             trailing = trailing,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         )
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.padding(if (contentPadding == PaddingValues(0.dp)) PaddingValues(horizontal = 18.dp) else contentPadding)) { content() }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().padding(contentPadding)) { content() }
     }
 }
 
@@ -343,14 +318,12 @@ internal fun HomeSectionCard(
  * 区块标题行（首页专用档位）。
  *
  * 与 `SectionHeader` 的默认档位相比：字号 17sp / Medium（不做横向拉伸），
- * 并且**不再渲染副标题**。首页的大标题由首屏「为你推荐」承担，区块名只需定位；
+ * 并且**不渲染副标题**。首页的大标题由首屏「为你推荐」承担，区块名只需定位；
  * 平板与桌面的首页卡片共用这一档，避免「手机上轻、宽屏上又变回 24sp ExtraBold」。
  */
 @Composable
-@Suppress("UNUSED_PARAMETER")
 private fun SectionTitleRow(
     title: String,
-    subtitle: String?,
     trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {

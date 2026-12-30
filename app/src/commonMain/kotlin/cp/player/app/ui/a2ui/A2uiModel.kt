@@ -8,7 +8,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal const val A2UI_M3E_PROTOCOL_VERSION = "cp-m3e-a2ui/1.0"
-internal const val A2UI_PROTOCOL_VERSION = "v0.9"
 internal const val A2UI_M3E_CATALOG_ID = "cpplayer://a2ui/m3e/v1"
 internal const val A2UI_CATALOG_ID = "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
 

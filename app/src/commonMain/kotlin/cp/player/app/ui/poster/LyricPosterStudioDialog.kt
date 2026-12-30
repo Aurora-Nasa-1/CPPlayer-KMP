@@ -113,7 +113,6 @@ import kotlinx.coroutines.withContext
 
 private const val PosterCoverDecodePx = 720
 private const val TabStyle = 0
-private const val TabLyrics = 1
 
 private enum class PosterExportAction {
     SAVE,

@@ -38,21 +38,4 @@ object LyricOffsetManager {
             storage.putString("offset_$trackId", offsetMs.toString())
         }
     }
-
-    /**
-     * 微调指定曲目的歌词偏移量（增加或减少 deltaMs 毫秒）。
-     */
-    fun adjustOffset(trackId: String, deltaMs: Long): Long {
-        val current = getOffset(trackId)
-        val updated = current + deltaMs
-        setOffset(trackId, updated)
-        return updated
-    }
-
-    /**
-     * 重置指定曲目的歌词偏移量为 0。
-     */
-    fun resetOffset(trackId: String) {
-        setOffset(trackId, 0L)
-    }
 }

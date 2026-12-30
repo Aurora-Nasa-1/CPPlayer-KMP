@@ -220,8 +220,6 @@ internal fun DesktopHomeLayout(
                     // 会被读成背景错位。排行榜板 / 轨道 / 轮播全都直接落在页面底色上，这里同理。
                     HomeSectionCard(
                         title = home.newSongsTitle,
-                        subtitle = home.newSongsSubtitle,
-                        contained = false,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["new_songs"] = coords.positionInParent().y.toInt()
                         },

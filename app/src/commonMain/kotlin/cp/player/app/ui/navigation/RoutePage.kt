@@ -3,7 +3,6 @@ package cp.player.app.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -17,8 +16,6 @@ interface RoutePage {
     @Composable
     fun Content()
 }
-
-internal val LocalDisplayedRoutePage = staticCompositionLocalOf<RoutePage?> { null }
 
 @Composable
 inline fun <reified T : ViewModel> RoutePage.pageModel(

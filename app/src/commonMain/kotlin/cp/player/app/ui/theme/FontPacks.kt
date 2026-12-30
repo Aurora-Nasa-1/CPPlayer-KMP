@@ -84,10 +84,7 @@ class FontPackStatus(
 @Composable
 expect fun rememberFontPackStatuses(): List<FontPackStatus>
 
-/** 当前平台是否支持字体包（Android 需要 API 26+ 才能按字重实例化可变字体）。 */
-fun isFontPackSupported(): Boolean = platformSupportsFontPacks()
-
-/** 由各平台实现「是否支持」判定。 */
+/** 由各平台实现「是否支持」判定（Android 需要 API 26+ 才能按字重实例化可变字体）。 */
 expect fun platformSupportsFontPacks(): Boolean
 
 /** 开始下载并安装 [pack]；重复调用是幂等的（正在下载时直接忽略）。 */

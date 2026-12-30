@@ -3,7 +3,6 @@ package cp.player.app.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.intl.LocaleList
 
 /**
@@ -61,43 +60,12 @@ private fun TextStyle.withJapaneseLocale(): TextStyle {
 }
 
 /**
- * 无条件按日语排版：换日文字体 + `lang=ja-JP` + `palt`。
- *
- * 给「整块内容已经判定为日语」的场景用（例如整首歌词）—— 那里是按**行**渲染的，
- * 拿不到逐 run 的 `AnnotatedString`，只能整行换家族。
- *
- * 等宽样式（`FontFamily.Monospace`，用于路径 / 文件名）不参与替换：
- * 那些内容里的日文也需要等宽，换成比例字体反而错位。
- */
-fun TextStyle.withJapaneseTypography(japaneseFamily: FontFamily?): TextStyle {
-    val family = when {
-        fontFamily == FontFamily.Monospace -> FontFamily.Monospace
-        japaneseFamily != null -> japaneseFamily
-        else -> fontFamily
-    }
-    return withJapaneseLocale().copy(fontFamily = family)
-}
-
-/**
  * 只打日语排版：`lang=ja-JP` + `palt`，**不换字体**。
  *
- * 与 [withJapaneseTypography] 的区别就是家族：字体要逐 run 路由（同一句里的拉丁与假名
- * 本就是两家字体）时用这个，交给 `buildAppStyledText` 的 span 决定家族。
+ * 字体需要逐 run 路由（同一句里的拉丁与假名本就是两家字体）时用这个，
+ * 交给 `buildAppStyledText` 的 span 决定家族。
  */
 fun TextStyle.withJapaneseTypesetting(): TextStyle = withJapaneseLocale()
-
-/**
- * 整段中文（或其它非日文 CJK 文本）换到 [cjkFamily]（MiSans）。
- *
- * 与 [withJapaneseTypography] 对称，**不带** `ja` 语言标签与 `palt` ——
- * 中文断行规则（避头尾）由平台的默认逻辑处理，`palt` 会把汉字间距改成比例排布，
- * 中文正文反而更松散。
- */
-fun TextStyle.withCjkTypography(cjkFamily: FontFamily?): TextStyle {
-    if (cjkFamily == null) return this
-    if (fontFamily == FontFamily.Monospace) return this
-    return copy(fontFamily = cjkFamily)
-}
 
 /**
  * [forTextLanguage] 的 Composable 包装。

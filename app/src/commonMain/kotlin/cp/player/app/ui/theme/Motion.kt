@@ -78,12 +78,6 @@ object CpMotion {
     val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
     /**
-     * Material 3 Standard 缓动（0.2, 0.0, 0.0, 1.0）：
-     * 适用于 200–260ms 级页面转场，起落均匀顺滑。
-     */
-    val StandardEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-
-    /**
      * Material 3 Standard Decelerate 缓动（0.0, 0.0, 0.0, 1.0）：
      * 适用于入场淡入与桌面微幅上浮，起步即响应、收尾柔和。
      */
@@ -294,8 +288,7 @@ object CpMotion {
         private var mobilePopCache: ContentTransform? = null
         private var desktopPushCache: ContentTransform? = null
         private var desktopPopCache: ContentTransform? = null
-        private var desktopPaneToTabsCache: ContentTransform? = null
-        private var desktopPaneToContentCache: ContentTransform? = null
+        private var desktopPaneCache: ContentTransform? = null
         private var playlistEnterCache: ContentTransform? = null
         private var sharedAxisXPushCache: ContentTransform? = null
         private var sharedAxisXPopCache: ContentTransform? = null
@@ -369,22 +362,13 @@ object CpMotion {
          * 新面板 360ms 同拍淡入轻移落位（取消 50ms delay），旧面板 180ms 淡出。
          * 曲线与 [desktopRoute] 一致，不再单独用 Standard/FastOutLinearIn。
          */
-        fun desktopPane(toTabs: Boolean = false): ContentTransform {
-            if (toTabs) {
-                desktopPaneToTabsCache?.let { return it }
-            } else {
-                desktopPaneToContentCache?.let { return it }
-            }
-            val offsetSign = if (toTabs) -1 else 1
-            val result = (fadeIn(desktopEnterFade) +
+        fun desktopPane(): ContentTransform =
+            desktopPaneCache ?: ((fadeIn(desktopEnterFade) +
                 slideInVertically(desktopEnterSlide) {
-                    offsetSign * (it * 0.03f).roundToInt().coerceIn(16, 36)
+                    (it * 0.03f).roundToInt().coerceIn(16, 36)
                 } +
                 scaleIn(desktopEnterScale, initialScale = 0.985f)) togetherWith
-                fadeOut(desktopExitFade)
-            if (toTabs) desktopPaneToTabsCache = result else desktopPaneToContentCache = result
-            return result
-        }
+                fadeOut(desktopExitFade)).also { desktopPaneCache = it }
 
         /**
          * 桌面端歌单详情 / 每日推荐进入转场：
