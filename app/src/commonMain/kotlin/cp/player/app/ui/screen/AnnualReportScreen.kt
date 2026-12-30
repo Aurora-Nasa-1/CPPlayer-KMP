@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import cp.player.app.ui.component.CpBackButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -890,15 +891,12 @@ private fun AnnualTopChrome(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                FilledTonalIconButton(
+                CpBackButton(
                     onClick = onBack,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = buttonContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                }
+                    contentDescription = strings.common.back,
+                    containerColor = buttonContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CpText(
                         text = ins.annualScreenTitle(year),

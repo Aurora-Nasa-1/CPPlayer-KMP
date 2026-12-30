@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +55,7 @@ import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.ArtistAvatar
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpCardRowSkeleton
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpExpandableText
@@ -675,26 +675,16 @@ private fun UserProfileContent(
     if (useImmersiveArtistShell) {
         Box(Modifier.fillMaxSize().background(cpPageSurface())) {
             pageContent(Modifier)
-            Surface(
+            CpBackButton(
                 onClick = onBack,
+                contentDescription = s.common.back,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.74f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(start = 16.dp, top = 10.dp)
-                    .size(44.dp)
-                    .cpPressScale(pressedScale = 0.90f),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.74f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = s.common.back,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+                    .padding(start = 16.dp, top = 10.dp),
+            )
         }
     } else {
         CpRouteScaffold(

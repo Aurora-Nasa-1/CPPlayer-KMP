@@ -755,7 +755,10 @@ internal fun DetailHeader(
             null
         },
         navigationIcon = {
-            CpBackButton(onClick = onBack)
+            CpBackButton(
+                onClick = onBack,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+            )
         },
         actions = {
             trailingActions?.invoke()

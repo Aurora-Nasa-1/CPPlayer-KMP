@@ -29,8 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import cp.player.app.ui.component.CpBackButton
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -382,14 +382,12 @@ internal fun PosterLyricTheaterScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PosterIconButton(s.common.back, onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Default.ArrowBack,
-                                contentDescription = s.common.back,
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                        CpBackButton(
+                            onClick = onBack,
+                            contentDescription = s.common.back,
+                            containerColor = Color.Black.copy(alpha = 0.42f),
+                            contentColor = Color.White,
+                        )
                         val thumbCoverUrl = track?.coverUrl
                         if (!thumbCoverUrl.isNullOrBlank()) {
                             Spacer(Modifier.width(8.dp))

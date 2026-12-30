@@ -227,7 +227,10 @@ internal fun AppTopBar(
         subtitle = claim?.subtitle,
         navigationIcon = claim?.navigationIcon ?: {
             if (showBack) {
-                CpBackButton(onClick = onBack)
+                CpBackButton(
+                    onClick = onBack,
+                    modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+                )
             } else if (onOpenAccount != null) {
                 CpHoverReveal(fullText = s.navigation.account) {
                     IconButton(onClick = onOpenAccount, shapes = IconButtonDefaults.shapes()) {

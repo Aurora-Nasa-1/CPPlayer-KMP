@@ -656,7 +656,10 @@ fun AppScaffold(
         onBackPressed != null && !windowChromeActive
     ) {
         {
-            CpBackButton(onClick = onBackPressed)
+            CpBackButton(
+                onClick = onBackPressed,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+            )
         }
     } else {
         null

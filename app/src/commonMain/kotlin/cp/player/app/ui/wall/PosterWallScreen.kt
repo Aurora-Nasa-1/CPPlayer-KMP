@@ -24,8 +24,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MyLocation
+import cp.player.app.ui.component.CpBackButton
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -476,24 +476,22 @@ fun PosterWallScreen(
                         Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PosterIconButton(s.common.back, onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Default.ArrowBack,
-                                contentDescription = s.common.back,
-                                tint = PosterOnInk,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        CpBackButton(
+                            onClick = onBack,
+                            contentDescription = s.common.back,
+                            containerColor = Color.Black.copy(alpha = 0.42f),
+                            contentColor = PosterOnInk,
+                        )
                         CpText(
                             s.wall.screenTitle,
                             color = PosterOnInk,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.padding(start = 12.dp)
                         )
                         CpText(
                             s.wall.posterWallCount(items.size),
@@ -526,18 +524,16 @@ fun PosterWallScreen(
                         Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PosterIconButton(s.common.back, onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Default.ArrowBack,
-                                contentDescription = s.common.back,
-                                tint = PosterOnInk,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        CpBackButton(
+                            onClick = onBack,
+                            contentDescription = s.common.back,
+                            containerColor = Color.Black.copy(alpha = 0.42f),
+                            contentColor = PosterOnInk,
+                        )
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             CpText(
                                 s.wall.screenTitle,
                                 color = PosterOnInk,

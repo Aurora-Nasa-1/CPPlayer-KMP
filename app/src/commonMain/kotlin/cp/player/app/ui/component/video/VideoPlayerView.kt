@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import cp.player.app.ui.component.CpBackButton
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
@@ -381,20 +381,35 @@ fun VideoPlayerView(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onBackClick != null) {
-                        IconButton(onClick = onBackClick) {
-                            val backIcon = if (isFullscreen) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack
-                            Icon(backIcon, contentDescription = common.back, tint = Color.White)
+                        if (isFullscreen) {
+                            androidx.compose.material3.FilledTonalIconButton(
+                                onClick = onBackClick,
+                                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = Color.Black.copy(alpha = 0.42f),
+                                    contentColor = Color.White,
+                                ),
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = common.back, tint = Color.White)
+                            }
+                        } else {
+                            CpBackButton(
+                                onClick = onBackClick,
+                                contentDescription = common.back,
+                                containerColor = Color.Black.copy(alpha = 0.42f),
+                                contentColor = Color.White,
+                            )
                         }
                     }
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 12.dp),
                     ) {
                         CpText(
                             text = title ?: state.currentMedia?.title ?: s.videoTitle,
