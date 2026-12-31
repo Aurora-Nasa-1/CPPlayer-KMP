@@ -51,6 +51,12 @@ object DesktopShell {
     /** 请求主壳层打开「下载管理」。 */
     var downloadsRequested by mutableStateOf(false)
 
+    /** 请求主壳层打开「AI 助手」。 */
+    var aiAssistantRequested by mutableStateOf(false)
+
+    /** 快捷键请求打开「AI 助手」：由 `App.kt` 先收起播放页并回到主壳层再派发。 */
+    var openAiAssistantFromShortcut by mutableStateOf(false)
+
     /** 请求主壳层打开并聚焦「搜索」。 */
     var openSearchRequested by mutableStateOf(false)
 

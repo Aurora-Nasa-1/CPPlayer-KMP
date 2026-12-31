@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DynamicFeed
@@ -144,8 +145,10 @@ fun DesktopTitleBar(
     onOpenSettings: () -> Unit,
     onSearch: (String) -> Unit,
     onOpenDynamic: () -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
     showMessages: Boolean = true,
     showDynamic: Boolean = false,
+    showAiAssistant: Boolean = false,
     // 中等宽度时设置可能已在导航轨，不能重复显示。
     showSettings: Boolean = true,
     onToggleMiniMode: () -> Unit = { cp.player.app.ui.util.DesktopShell.isMiniMode = true },
@@ -168,6 +171,7 @@ fun DesktopTitleBar(
             ),
         )
         // 消息入口按产品设置不显示未读数量。调试专用的预览入口优先收入溢出菜单。
+        if (showAiAssistant) add(titleAction(Icons.Filled.AutoAwesome, s.navigation.aiAssistant, onOpenAiAssistant))
         if (showMessages) add(titleAction(Icons.AutoMirrored.Filled.Message, s.navigation.messages, onOpenMessages))
         if (showSettings) add(titleAction(Icons.Filled.Settings, s.navigation.settings, onOpenSettings))
         if (showDynamic) add(titleAction(Icons.Filled.DynamicFeed, s.navigation.tabDynamic, onOpenDynamic))

@@ -63,7 +63,24 @@ data class AiAgentTurnResponse(
     val toolCalls: List<AiToolCall>,
     val protocol: AiAgentTurnProtocol,
     val rawResponse: String = "",
+    val reasoningText: String = "",
 )
+
+/** 流式 Agent 单轮增量事件。 */
+sealed interface AiAgentStreamEvent {
+    data class TextDelta(val text: String) : AiAgentStreamEvent
+    data class ReasoningDelta(val text: String) : AiAgentStreamEvent
+    data class ToolCallStarted(val index: Int, val name: String) : AiAgentStreamEvent
+}
+
+/** 分离正文与 `<think>...</think>` 思考文本（供推理模型展示折叠轨迹）。 */
+internal fun splitThinkingAndContent(raw: String): Pair<String, String> {
+    val thinkRegex = Regex("(?is)<think>(.*?)</think>")
+    val thoughts = thinkRegex.findAll(raw).mapNotNull { it.groupValues.getOrNull(1)?.trim()?.takeIf(String::isNotEmpty) }
+        .joinToString("\n\n")
+    val cleaned = thinkRegex.replace(raw, "").trim()
+    return cleaned to thoughts
+}
 
 /**
  * 跨协议的 Agent `tool_calls` 载荷构造与响应解析工具。
@@ -202,12 +219,28 @@ internal object AiAgentProtocol {
                 textParts += it
             }
         }
-        val text = AiConfigManager.stripThinkingTags(textParts.joinToString("\n").trim())
+        val (text, thinkText) = splitThinkingAndContent(textParts.joinToString("\n").trim())
+        val apiReasoning = buildString {
+            output?.forEach { element ->
+                val item = element as? JsonObject ?: return@forEach
+                if (item["type"]?.jsonPrimitive?.contentOrNull == "reasoning") {
+                    item["summary"]?.jsonArray?.forEach { s ->
+                        val st = (s as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                        if (!st.isNullOrBlank()) {
+                            if (isNotEmpty()) append('\n')
+                            append(st)
+                        }
+                    }
+                }
+            }
+        }
+        val combinedReasoning = listOf(apiReasoning, thinkText).filter { it.isNotBlank() }.joinToString("\n\n")
         return AiAgentTurnResponse(
             text = text,
             toolCalls = toolCalls,
             protocol = AiAgentTurnProtocol.OPENAI_RESPONSES,
             rawResponse = rawJson,
+            reasoningText = combinedReasoning,
         )
     }
 
@@ -218,9 +251,10 @@ internal object AiAgentProtocol {
         messages: List<AiAgentMessage>,
         tools: List<AiToolSpec>,
         temperature: Float,
+        stream: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("model", model)
-        put("stream", false)
+        put("stream", stream)
         if (!AiConfigManager.isReasoningModel(model)) {
             put("temperature", temperature)
         }
@@ -315,11 +349,16 @@ internal object AiAgentProtocol {
                 toolCalls += AiToolCall(id = id, name = name, argumentsJson = args)
             }
         }
+        val apiReasoning = message?.get("reasoning_content")?.jsonPrimitive?.contentOrNull.orEmpty()
+            .ifBlank { message?.get("reasoning")?.jsonPrimitive?.contentOrNull.orEmpty() }
+        val (cleanText, thinkText) = splitThinkingAndContent(contentText.trim())
+        val combinedReasoning = listOf(apiReasoning, thinkText).filter { it.isNotBlank() }.joinToString("\n\n")
         return AiAgentTurnResponse(
-            text = AiConfigManager.stripThinkingTags(contentText.trim()),
+            text = cleanText,
             toolCalls = toolCalls,
             protocol = AiAgentTurnProtocol.OPENAI_CHAT,
             rawResponse = rawJson,
+            reasoningText = combinedReasoning,
         )
     }
 

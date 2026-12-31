@@ -63,6 +63,11 @@ class AiConfigManager(
         private const val KEY_AI_SEARCH_MCP_ENABLED = "ai_search_mcp_enabled"
         private const val KEY_AI_SEARCH_MCP_SERVER_URL = "ai_search_mcp_server_url"
         private const val KEY_AI_SEARCH_MCP_AUTH_TOKEN = "ai_search_mcp_auth_token"
+        private const val KEY_AI_ASSISTANT_ENABLED = "ai_assistant_enabled"
+        private const val KEY_AI_ASSISTANT_MODEL = "ai_assistant_model"
+        private const val KEY_AI_ASSISTANT_DEFAULT_MODE = "ai_assistant_default_mode"
+        private const val KEY_AI_ASSISTANT_MAX_STEPS = "ai_assistant_max_steps"
+        private const val KEY_AI_ASSISTANT_PERMISSION_POLICY = "ai_assistant_permission_policy"
 
         private val THINK_BLOCK_REGEX = Regex("(?is)<think>.*?</think>\\s*")
 
@@ -175,6 +180,11 @@ class AiConfigManager(
             aiSearchMcpEnabled = getBool(KEY_AI_SEARCH_MCP_ENABLED, false),
             aiSearchMcpServerUrl = storage.getString(KEY_AI_SEARCH_MCP_SERVER_URL).orEmpty(),
             aiSearchMcpAuthToken = cipher.readSecret(storage.getString(KEY_AI_SEARCH_MCP_AUTH_TOKEN)),
+            aiAssistantEnabled = getBool(KEY_AI_ASSISTANT_ENABLED, true),
+            aiAssistantModel = storage.getString(KEY_AI_ASSISTANT_MODEL).orEmpty(),
+            aiAssistantDefaultMode = storage.getString(KEY_AI_ASSISTANT_DEFAULT_MODE) ?: "AUTO",
+            aiAssistantMaxSteps = (storage.getString(KEY_AI_ASSISTANT_MAX_STEPS)?.toIntOrNull() ?: 12).coerceIn(2, 30),
+            aiAssistantPermissionPolicy = storage.getString(KEY_AI_ASSISTANT_PERMISSION_POLICY) ?: "ASK_MUTATIONS",
         )
     }
 
@@ -219,6 +229,11 @@ class AiConfigManager(
         storage.putString(KEY_AI_SEARCH_MCP_ENABLED, config.aiSearchMcpEnabled.toString())
         storage.putString(KEY_AI_SEARCH_MCP_SERVER_URL, config.aiSearchMcpServerUrl.trim())
         storage.putString(KEY_AI_SEARCH_MCP_AUTH_TOKEN, cipher.sealSecret(config.aiSearchMcpAuthToken))
+        storage.putString(KEY_AI_ASSISTANT_ENABLED, config.aiAssistantEnabled.toString())
+        storage.putString(KEY_AI_ASSISTANT_MODEL, config.aiAssistantModel)
+        storage.putString(KEY_AI_ASSISTANT_DEFAULT_MODE, config.aiAssistantDefaultMode)
+        storage.putString(KEY_AI_ASSISTANT_MAX_STEPS, config.aiAssistantMaxSteps.coerceIn(2, 30).toString())
+        storage.putString(KEY_AI_ASSISTANT_PERMISSION_POLICY, config.aiAssistantPermissionPolicy)
         AiDebugLog.consoleLoggingEnabled = config.debugLogging
         _configFlow.value = config
     }
@@ -403,6 +418,23 @@ class AiConfigManager(
         config: AiConfig = currentConfig,
     ): Result<AiAgentTurnResponse> = performRequestAgentTurn(
         systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config,
+    )
+
+    /**
+     * 发起流式多工具 Agent 请求（实时回调文本/思考增量，并在不支持 SSE 工具流时无感回退非流式 [requestAgentTurn]）。
+     */
+    suspend fun streamAgentTurn(
+        systemPrompt: String?,
+        messages: List<AiAgentMessage>,
+        tools: List<AiToolSpec>,
+        modelOverride: String? = null,
+        temperatureOverride: Float? = null,
+        timeoutMs: Long = 60_000L,
+        debugFeature: String? = null,
+        config: AiConfig = currentConfig,
+        onEvent: (AiAgentStreamEvent) -> Unit = {},
+    ): Result<AiAgentTurnResponse> = performStreamAgentTurn(
+        systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config, onEvent,
     )
 
     /**

@@ -112,6 +112,18 @@ enum class AiFeatureId(
         costTier = AiCostTier.LOW,
         disclosure = "仅发送聚合后的年度听歌摘要（时长、月度分布、Top 曲目/歌手）及至多 2 首代表曲目的本地歌词片段，绝不上传原始播放流水；结果按年度指纹缓存在本地，未配置或失败时自动切换为本地叙事。",
     ),
+
+    /** 独立 AI 助手工作台：支持即时问答与多步 Agent 循环，按需加载工具与领域指南 */
+    AI_ASSISTANT(
+        key = "ai_assistant",
+        requiresMultimodalAudio = false,
+        supportsModelOverride = true,
+        defaultEnabled = true,
+        displayName = "AI 助手",
+        dataSent = setOf(AiDataKind.QUERY, AiDataKind.METADATA, AiDataKind.LYRICS, AiDataKind.HISTORY),
+        costTier = AiCostTier.MEDIUM,
+        disclosure = "会把你的对话输入以及你附着或允许工具读取的曲目、歌单、歌词、听歌统计、设置快照与路由状态发送给所选服务商；修改类操作默认需你内联确认后才执行。",
+    ),
     ;
 
     /** 面向用户的一行摘要：外发数据 + 成本档位。 */

@@ -563,6 +563,11 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
                             val socialNavigation = socialNavigationState(activeProvider)
                             val showMessages = socialNavigation.showMessages
                             val showDynamic = socialNavigation.dynamicAvailable && !socialNavigation.dynamicAsTab
+                            val aiAssistantFlag by cp.player.core.flags.FeatureFlags
+                                .observe(cp.player.core.flags.FeatureFlag.AI_ASSISTANT_ENTRY)
+                                .collectAsState()
+                            val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+                            val showAiAssistant = aiAssistantFlag && aiConfig.enabled && aiConfig.aiAssistantEnabled
                             DesktopTitleBar(
                                 taoWindow = taoWindow,
                                 windowState = windowState,
@@ -627,6 +632,11 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
                                 },
                                 showMessages = showMessages,
                                 showDynamic = showDynamic,
+                                showAiAssistant = showAiAssistant,
+                                onOpenAiAssistant = {
+                                    navigator.popToMainShell()
+                                    DesktopShell.aiAssistantRequested = true
+                                },
                                 // 平板 / 中等宽度下设置入口在左侧 rail 里（由 MainScreen 发布），
                                 // 标题栏让出槽位 —— 两颗齿轮同屏就是「同名两落点」。
                                 showSettings = !DesktopShell.settingsInRail,

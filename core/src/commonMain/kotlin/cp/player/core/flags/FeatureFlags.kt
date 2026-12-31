@@ -73,6 +73,14 @@ enum class FeatureFlag(
         mutableAtRuntime = true,
         summary = "控制返回页面时的语义锚点恢复与意图预测（含播放追随与续看胶囊）；关闭时回退常规滚动",
     ),
+    AI_ASSISTANT_ENTRY(
+        key = "ff.ai.assistant_entry",
+        stage = FlagStage.ROLLOUT,
+        owner = "ui/assistant",
+        expiresInVersion = "2.20.0",
+        mutableAtRuntime = true,
+        summary = "控制独立 AI 助手入口与全能 Agent 工作台；关闭时物理移除各端入口",
+    ),
 }
 
 enum class FlagResolutionSource {

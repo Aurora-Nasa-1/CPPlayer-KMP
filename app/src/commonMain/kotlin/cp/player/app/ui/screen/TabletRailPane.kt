@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.outlined.Message
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -61,6 +63,9 @@ internal val MESSAGES_SHORTCUT = RailShortcut(
 )
 internal val INSIGHTS_SHORTCUT = RailShortcut(
     NavShortcuts.INSIGHTS, { it.insights }, Icons.Filled.Insights, Icons.Outlined.Insights, MainDestination.Insights,
+)
+internal val AI_ASSISTANT_SHORTCUT = RailShortcut(
+    "ai_assistant", { it.aiAssistant }, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, MainDestination.AiAssistant,
 )
 
 // 设置是固定入口，不参与用户的快捷项选择。

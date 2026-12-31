@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
-import cp.player.app.auth.QrLoginStore
 import cp.player.app.i18n.NavigationStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
@@ -68,15 +67,6 @@ import cp.player.app.ui.util.PagePagerRegistry
 import cp.player.app.ui.util.PagerStepDirection
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.formatTimeMs
-
-/**
- * 「上次的扫码登录还没扫完」的启动提示**每个进程只给一次**。
- *
- * ⚠️ 必须是进程级、不能放 composable 的 `remember`：MainScreen 在手机端会被账号 /
- * 设置 / 专辑等路由页盖住而**离开组合**，返回时它的 `LaunchedEffect(Unit)` 会重跑，
- * remember 版就成了「每次从子页面返回都再弹一遍」。
- */
-private val qrResumePromptShownProviders = mutableSetOf<String>()
 
 /**
  * 主 tab 的展示条目。**会话级稳定实例**：tab 实例本身不再持有页面（页面由 Nav3 的
@@ -169,7 +159,13 @@ class MainScreen : RoutePage {
             }
         }
         val openSettings: () -> Unit = { selectDestination(MainDestination.Settings, false) }
+        val openAiAssistant: () -> Unit = { selectDestination(MainDestination.AiAssistant, false) }
         val openAccount: () -> Unit = { mainNav.push(AppRoute.Account) }
+        val aiAssistantFlag by cp.player.core.flags.FeatureFlags
+            .observe(cp.player.core.flags.FeatureFlag.AI_ASSISTANT_ENTRY)
+            .collectAsState()
+        val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+        val showAiAssistant = aiAssistantFlag && aiConfig.enabled && aiConfig.aiAssistantEnabled
 
         // 侧栏快捷入口：三端共用一份设置，能力不支持的条目在各自壳里再裁剪。
         val navShortcuts by AppModel.navShortcutsFlow.collectAsState()
@@ -179,7 +175,7 @@ class MainScreen : RoutePage {
         // 平板宽轨主 Tab 根页没有壳层顶栏（见平板分支的 hideTabletShellTopBar），消息的唯一入口
         // 收敛到 rail 快捷项：用户在快捷项设置里把它关掉时按默认顺序补齐，避免平板上无处可去。
         // 用户选择隐藏消息或音源不支持时，侧栏与顶栏均不补入口。
-        val tabletRailShortcuts = remember(railShortcuts, showMessages) {
+        val tabletRailShortcuts = remember(railShortcuts, showMessages, showAiAssistant) {
             val messageShortcut = if (
                 showMessages && railShortcuts.none { it.key == NavShortcuts.MESSAGES }
             ) {
@@ -187,7 +183,7 @@ class MainScreen : RoutePage {
             } else {
                 null
             }
-            if (messageShortcut == null) {
+            val base = if (messageShortcut == null) {
                 railShortcuts
             } else {
                 val order = NavShortcuts.DEFAULT
@@ -196,6 +192,11 @@ class MainScreen : RoutePage {
                     order.indexOf(shortcut.key).let { it in 0 until messageIndex }
                 }
                 railShortcuts.toMutableList().apply { add(insertAt, messageShortcut) }
+            }
+            if (showAiAssistant && base.none { it.key == AI_ASSISTANT_SHORTCUT.key }) {
+                base + AI_ASSISTANT_SHORTCUT
+            } else {
+                base
             }
         }
         // 桌面侧栏默认折叠为紧凑导航轨，用户可手动展开。
@@ -275,6 +276,13 @@ class MainScreen : RoutePage {
                 mainNav.selectDestination(MainDestination.Downloads)
             }
         }
+        val aiAssistantRequested = DesktopShell.aiAssistantRequested
+        LaunchedEffect(aiAssistantRequested, showAiAssistant) {
+            if (aiAssistantRequested) {
+                DesktopShell.aiAssistantRequested = false
+                if (showAiAssistant) mainNav.selectDestination(MainDestination.AiAssistant)
+            }
+        }
         val openSearchRequested = DesktopShell.openSearchRequested
         LaunchedEffect(openSearchRequested, searchTabAvailable) {
             if (openSearchRequested) {
@@ -328,6 +336,7 @@ class MainScreen : RoutePage {
             MainDestination.RecentPlays -> s.navigation.recentPlays
             MainDestination.Messages -> s.navigation.messages
             MainDestination.Insights -> s.navigation.insights
+            MainDestination.AiAssistant -> s.navigation.aiAssistant
             is MainDestination.Playlist -> destination.playlist.name
         }
         val selectedTabKey = mainNav.selectedTabKey
@@ -384,21 +393,6 @@ class MainScreen : RoutePage {
         DisposableEffect(mainPagerEntry) {
             PagePagerRegistry.register(mainPagerEntry)
             onDispose { PagePagerRegistry.unregister(mainPagerEntry) }
-        }
-
-        // 「上次的扫码登录还没扫完」的启动提示。
-        // UiEvents 的收集器挂在 App 根层的 GlobalSnackbarHost（先于本页组合启动），
-        // 这里直接 notify 即可，不会因为 replay = 0 而丢失。
-        val activeProviderForQr by AppModel.activeProviderFlow.collectAsState()
-        LaunchedEffect(activeProviderForQr?.id) {
-            val providerId = activeProviderForQr?.id ?: return@LaunchedEffect
-            if (providerId.isNotBlank() &&
-                providerId !in qrResumePromptShownProviders &&
-                QrLoginStore.hasPending(providerId)
-            ) {
-                qrResumePromptShownProviders.add(providerId)
-                UiEvents.notify(s.account.qrResumePrompt)
-            }
         }
 
         // seek 没能生效时给出明确反馈（否则失败只表现为「进度条自己弹回原位」）。
@@ -499,6 +493,7 @@ class MainScreen : RoutePage {
                             dynamicAvailable = dynamicAvailable,
                             dynamicTabAvailable = dynamicTabAvailable,
                             onOpenDynamic = openDynamic,
+                            onOpenAiAssistant = openAiAssistant.takeIf { showAiAssistant },
                             pageTitle = pageTitle,
                             shellTopBarHost = shellTopBarHost,
                             shellClaim = shellClaim,

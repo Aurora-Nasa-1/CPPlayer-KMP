@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuOpen
 import androidx.compose.material.icons.filled.Search
@@ -161,6 +162,7 @@ internal fun AppTopBar(
     onOpenAccount: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
     onOpenDynamic: (() -> Unit)? = null,
+    onOpenAiAssistant: (() -> Unit)? = null,
 ) {
     val pageVisibility = claim?.pageVisibility ?: 1f
     val pageFollowModifier = Modifier.layout { measurable, constraints ->
@@ -244,13 +246,14 @@ internal fun AppTopBar(
             if (claim != null) {
                 claim.actions?.invoke(this)
             } else {
-                val actions = remember(s, onOpenSearch, onOpenDynamic) {
+                val actions = remember(s, onOpenSearch, onOpenDynamic, onOpenAiAssistant) {
                     buildList {
                         onOpenSearch?.let { add(shellAction(CpAppBarIcons.Search, s.navigation.tabSearch, it)) }
+                        onOpenAiAssistant?.let { add(shellAction(Icons.Filled.AutoAwesome, s.navigation.aiAssistant, it)) }
                         onOpenDynamic?.let { add(shellAction(CpAppBarIcons.DynamicFeed, s.navigation.tabDynamic, it)) }
                     }
                 }
-                CpAppBarActionRow(actions, maxItemCount = 2)
+                CpAppBarActionRow(actions, maxItemCount = 3)
             }
         },
         style = appBarStyle,

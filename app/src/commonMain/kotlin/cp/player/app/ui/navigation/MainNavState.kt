@@ -85,6 +85,12 @@ internal sealed interface MainDestination {
         override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Settings, visitId = nextAppNavVisitId(), embedded = true)
     }
 
+    data object AiAssistant : MainDestination {
+        override val id: String = "dest:ai_assistant"
+        override fun rootKey(): AppNavKey =
+            AppNavKey.Route(AppRoute.AiAssistant(), visitId = nextAppNavVisitId(), embedded = true)
+    }
+
     data object Insights : MainDestination {
         override val id: String = "dest:insights"
         override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Insights(), visitId = nextAppNavVisitId(), embedded = false)

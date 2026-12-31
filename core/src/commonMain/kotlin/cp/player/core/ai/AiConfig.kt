@@ -154,6 +154,16 @@ data class AiConfig(
     val aiSearchMcpEnabled: Boolean = false,
     /** 外部 MCP Server 的 Streamable HTTP 地址（例：https://example.com/mcp） */
     val aiSearchMcpServerUrl: String = "",
+    /** 功能开关：是否启用独立 AI 助手界面与 Agent 工作台 */
+    val aiAssistantEnabled: Boolean = true,
+    /** AI 助手专用模型覆写（留空则复用全局 [model]） */
+    val aiAssistantModel: String = "",
+    /** AI 助手默认交互模式（"AUTO" / "CHAT" / "AGENT"） */
+    val aiAssistantDefaultMode: String = "AUTO",
+    /** AI 助手 Agent 循环单轮最大步数（2..30） */
+    val aiAssistantMaxSteps: Int = 12,
+    /** AI 助手工具权限策略（"ASK_MUTATIONS" / "ASK_DESTRUCTIVE_ONLY"） */
+    val aiAssistantPermissionPolicy: String = "ASK_MUTATIONS",
     /** 外部 MCP Server 的可选 Bearer 访问令牌 */
     val aiSearchMcpAuthToken: String = "",
 ) {
@@ -222,6 +232,7 @@ data class AiConfig(
             AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationEnabled
             AiFeatureId.QUEUE_CONTINUE -> queueContinueEnabled
             AiFeatureId.ANNUAL_INSIGHTS -> annualInsightsEnabled
+            AiFeatureId.AI_ASSISTANT -> aiAssistantEnabled
         }
     }
 
@@ -235,6 +246,7 @@ data class AiConfig(
             AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationEnabled
             AiFeatureId.QUEUE_CONTINUE -> queueContinueEnabled
             AiFeatureId.ANNUAL_INSIGHTS -> annualInsightsEnabled
+            AiFeatureId.AI_ASSISTANT -> aiAssistantEnabled
         }
         if (!selfEnabled) return AiFeatureStatus.DISABLED_BY_FEATURE
         if (!hasValidCredentials() || effectiveModelFor(feature).isBlank()) {
@@ -255,6 +267,7 @@ data class AiConfig(
         AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationModel.trim().ifEmpty { model.trim() }
         AiFeatureId.QUEUE_CONTINUE -> queueContinueModel.trim().ifEmpty { model.trim() }
         AiFeatureId.ANNUAL_INSIGHTS -> annualInsightsModel.trim().ifEmpty { model.trim() }
+        AiFeatureId.AI_ASSISTANT -> aiAssistantModel.trim().ifEmpty { model.trim() }
     }
 
     /** 更新指定 AI 功能的开关状态并返回新配置 */
@@ -265,6 +278,7 @@ data class AiConfig(
         AiFeatureId.LYRICS_TRANSLATION -> copy(lyricsTranslationEnabled = featureEnabled)
         AiFeatureId.QUEUE_CONTINUE -> copy(queueContinueEnabled = featureEnabled)
         AiFeatureId.ANNUAL_INSIGHTS -> copy(annualInsightsEnabled = featureEnabled)
+        AiFeatureId.AI_ASSISTANT -> copy(aiAssistantEnabled = featureEnabled)
     }
 }
 

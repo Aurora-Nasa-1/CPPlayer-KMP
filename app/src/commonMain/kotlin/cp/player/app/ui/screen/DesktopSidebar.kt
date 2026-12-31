@@ -145,6 +145,9 @@ internal fun DesktopSidebar(
 
     val chromeActive = LocalWindowChromeActive.current
     val showMessagesEntry = showMessages && !chromeActive
+    val aiAssistantFlag by cp.player.core.flags.FeatureFlags.observe(cp.player.core.flags.FeatureFlag.AI_ASSISTANT_ENTRY).collectAsState()
+    val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+    val showAiAssistant = aiAssistantFlag && aiConfig.enabled && aiConfig.aiAssistantEnabled
 
     val allPlaylists = homeState.sidebarPlaylists
     val shownPlaylists = remember(allPlaylists) { allPlaylists.take(SIDEBAR_PLAYLIST_LIMIT) }
@@ -265,6 +268,15 @@ internal fun DesktopSidebar(
                     MESSAGES_SHORTCUT,
                     selected = selectedDestination == MESSAGES_SHORTCUT.destination,
                     onClick = onOpenMessages,
+                )
+            }
+        }
+        if (showAiAssistant) {
+            item {
+                SidebarNavItemRow(
+                    AI_ASSISTANT_SHORTCUT,
+                    selected = selectedDestination == AI_ASSISTANT_SHORTCUT.destination,
+                    onClick = { onSelectDestination(AI_ASSISTANT_SHORTCUT.destination) },
                 )
             }
         }

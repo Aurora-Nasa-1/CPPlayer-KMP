@@ -24,6 +24,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.navigation3.runtime.NavEntry
 import cp.player.app.AppModel
 import cp.player.app.platform.isPredictiveBackSupported
+import cp.player.app.presentation.account.QrScanCoordinator
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.BottomBarHideState
 import cp.player.app.ui.component.LocalContentLayout
@@ -61,6 +63,7 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.rememberCpPageTransitions
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.LocalRootNavigator
+import cp.player.app.ui.util.UiEvents
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +88,7 @@ internal fun DesktopMainShell(
     dynamicAvailable: Boolean,
     dynamicTabAvailable: Boolean,
     onOpenDynamic: () -> Unit,
+    onOpenAiAssistant: (() -> Unit)? = null,
     pageTitle: String,
     shellTopBarHost: ShellTopBarHost,
     shellClaim: ShellTopBarClaim?,
@@ -126,6 +130,7 @@ internal fun DesktopMainShell(
                     onOpenAccount = onOpenAccount,
                     onOpenSearch = onOpenSearch.takeUnless { searchTabAvailable },
                     onOpenDynamic = onOpenDynamic.takeIf { dynamicAvailable && !dynamicTabAvailable },
+                    onOpenAiAssistant = onOpenAiAssistant,
                 )
             },
         ) { contentModifier ->
@@ -289,6 +294,15 @@ internal fun MobileMainShell(
     }
     val bottomBarStyle by AppModel.bottomBarStyleFlow.collectAsState()
     val isFullWidthBottomBar = bottomBarStyle == BottomBarStyle.FULL_WIDTH
+    val scanScope = rememberCoroutineScope()
+    val qrScan = remember(scanScope) {
+        QrScanCoordinator(
+            scope = scanScope,
+            activeProvider = { AppModel.activeProvider() },
+            isLogged = { AppModel.userProfileFlow.value != null },
+            onMessage = { UiEvents.notify(it) },
+        )
+    }
     val currentOpenSearch = rememberUpdatedState(onOpenSearch)
     val currentOpenDynamic = rememberUpdatedState(onOpenDynamic)
     val currentOpenMessages = rememberUpdatedState(onOpenMessages)
@@ -394,6 +408,13 @@ internal fun MobileMainShell(
                 onSelectTab = onSelectTabByKey,
                 shortcuts = railShortcuts,
                 messagesAvailable = showMessages,
+                onOpenScan = {
+                    if (qrScan.canCameraScan) {
+                        qrScan.startCameraQrScan()
+                    } else {
+                        qrScan.openScanSheet()
+                    }
+                },
                 onOpenSettings = onOpenSettings,
                 onOpenAccount = onOpenAccount,
                 onSelectShortcut = { shortcut -> onSelectDestination(shortcut.destination, false) },
@@ -403,6 +424,13 @@ internal fun MobileMainShell(
             )
         }
     }
+    val profile by AppModel.userProfileFlow.collectAsState()
+    val activeProvider by AppModel.activeProviderFlow.collectAsState()
+    QrScanOverlays(
+        coordinator = qrScan,
+        currentAccountName = profile?.nickname?.takeIf { it.isNotBlank() } ?: activeProvider?.name.orEmpty(),
+        onMessage = { UiEvents.notify(it) },
+    )
 }
 
 /**

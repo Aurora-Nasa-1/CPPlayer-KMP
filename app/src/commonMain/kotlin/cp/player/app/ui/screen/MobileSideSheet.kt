@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -106,6 +107,7 @@ internal fun MobileSideSheet(
     shortcuts: List<RailShortcut>,
     messagesAvailable: Boolean,
     onSelectShortcut: (RailShortcut) -> Unit,
+    onOpenScan: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
@@ -160,6 +162,7 @@ internal fun MobileSideSheet(
                     messagesAvailable = messagesAvailable,
                     onSelectTab = onSelectTab,
                     onSelectShortcut = onSelectShortcut,
+                    onOpenScan = onOpenScan,
                     onOpenSettings = onOpenSettings,
                     onOpenAccount = onOpenAccount,
                     onOpenPlaylist = onOpenPlaylist,
@@ -187,6 +190,7 @@ private fun MobileDrawerHub(
     messagesAvailable: Boolean,
     onSelectTab: (String) -> Unit,
     onSelectShortcut: (RailShortcut) -> Unit,
+    onOpenScan: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
@@ -289,6 +293,31 @@ private fun MobileDrawerHub(
                 )
             }
 
+            val aiAssistantFlag by cp.player.core.flags.FeatureFlags
+                .observe(cp.player.core.flags.FeatureFlag.AI_ASSISTANT_ENTRY)
+                .collectAsState()
+            val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+            if (aiAssistantFlag && aiConfig.enabled && aiConfig.aiAssistantEnabled) {
+                NavigationDrawerItem(
+                    label = { CpText(labels.aiAssistant, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    selected = false,
+                    onClick = {
+                        handleSelectShortcut(AI_ASSISTANT_SHORTCUT)
+                        onRequestClose()
+                    },
+                    icon = {
+                        Icon(
+                            AI_ASSISTANT_SHORTCUT.unselectedIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    shape = CircleShape,
+                    colors = drawerItemColors(),
+                )
+            }
+
             if (shortcuts.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 SectionLabel(labels.sectionShortcuts)
@@ -340,26 +369,50 @@ private fun MobileDrawerHub(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
         )
 
-        NavigationDrawerItem(
-            label = {
-                CpText(labels.settings, style = MaterialTheme.typography.labelLarge)
-            },
-            selected = false,
-            onClick = {
-                onOpenSettings()
-                onRequestClose()
-            },
-            icon = {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = labels.settings,
-                    modifier = Modifier.size(24.dp),
-                )
-            },
+        Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            shape = CircleShape,
-            colors = drawerItemColors(),
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            NavigationDrawerItem(
+                label = {
+                    CpText(labels.scanQr, style = MaterialTheme.typography.labelLarge)
+                },
+                selected = false,
+                onClick = {
+                    onOpenScan()
+                    onRequestClose()
+                },
+                icon = {
+                    Icon(
+                        Icons.Filled.QrCodeScanner,
+                        contentDescription = labels.scanQr,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+                shape = CircleShape,
+                colors = drawerItemColors(),
+            )
+
+            NavigationDrawerItem(
+                label = {
+                    CpText(labels.settings, style = MaterialTheme.typography.labelLarge)
+                },
+                selected = false,
+                onClick = {
+                    onOpenSettings()
+                    onRequestClose()
+                },
+                icon = {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = labels.settings,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+                shape = CircleShape,
+                colors = drawerItemColors(),
+            )
+        }
     }
 
     if (showEditor) {

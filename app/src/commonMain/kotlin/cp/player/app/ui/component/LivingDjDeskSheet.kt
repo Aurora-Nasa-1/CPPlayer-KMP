@@ -119,6 +119,10 @@ fun LivingDjDeskSheet(onDismiss: () -> Unit) {
         runtime = runtime,
         onPrompt = { prompt, scene -> submit(prompt, scene) },
     )
+    val navigator = cp.player.app.ui.navigation.LocalAppNavigator.current
+    val aiAssistantEntryEnabled = cp.player.core.flags.FeatureFlags
+        .observe(cp.player.core.flags.FeatureFlag.AI_ASSISTANT_ENTRY)
+        .collectAsState().value
 
     LaunchedEffect(track?.mediaId, a2uiFeatureEnabled) {
         if (!inResult) showOverview()
@@ -133,6 +137,12 @@ fun LivingDjDeskSheet(onDismiss: () -> Unit) {
                 inResult = false
                 showOverview()
             },
+            onOpenFullAssistant = if (aiAssistantEntryEnabled && config.isFeatureEnabled(AiFeatureId.AI_ASSISTANT)) {
+                {
+                    onDismiss()
+                    navigator.push(cp.player.app.presentation.navigation.AppRoute.AiAssistant())
+                }
+            } else null,
         )
 
         Column(
@@ -217,6 +227,7 @@ private fun DjDeskHeader(
     isGenerating: Boolean,
     showBack: Boolean,
     onBack: () -> Unit,
+    onOpenFullAssistant: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
     Row(
@@ -234,6 +245,17 @@ private fun DjDeskHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
+        }
+        if (onOpenFullAssistant != null && !isGenerating) {
+            TextButton(
+                onClick = onOpenFullAssistant,
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                CpText("完整助手", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
         if (isGenerating) {
             CpLoadingIndicator(modifier = Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary)

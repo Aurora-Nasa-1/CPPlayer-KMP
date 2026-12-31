@@ -159,6 +159,12 @@ fun dispatchAppShortcut(
             DesktopShell.openSettingsFromShortcut = true
             return true
         }
+        ShortcutAction.OPEN_AI_ASSISTANT -> {
+            if (requireInitialized && !AppModel.initialized.value) return false
+            if (!cp.player.core.flags.FeatureFlags.isEnabled(cp.player.core.flags.FeatureFlag.AI_ASSISTANT_ENTRY)) return false
+            DesktopShell.openAiAssistantFromShortcut = true
+            return true
+        }
         ShortcutAction.OPEN_SEARCH -> {
             if (requireInitialized && !AppModel.initialized.value) return false
             if (PageSearchFocusRegistry.dispatch()) return true

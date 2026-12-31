@@ -480,6 +480,13 @@ enum class ShortcutAction(
         defaultBinding = ShortcutBinding(ShortcutKey.COMMA, ctrl = true),
         hintOf = { it.shortcuts.actionOpenSettingsHint },
     ),
+    OPEN_AI_ASSISTANT(
+        id = "open_ai_assistant",
+        labelOf = { it.shortcuts.actionOpenAiAssistant },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.A, ctrl = true, shift = true),
+        hintOf = { it.shortcuts.actionOpenAiAssistantHint },
+    ),
     ;
 
     /**

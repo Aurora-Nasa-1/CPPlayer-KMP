@@ -803,6 +803,78 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                             )
                         }
                     }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = "AI 助手（Agent 工作台）",
+                            subtitle = "独立多会话界面，支持即时问答、按需加载工具与领域指南、内联审批与撤销",
+                            icon = Icons.Rounded.AutoAwesome,
+                            checked = config.aiAssistantEnabled,
+                            onCheckedChange = { enabled ->
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.AI_ASSISTANT, enabled)
+                            },
+                            index = index,
+                            total = total,
+                            modifier = Modifier.settingsSearchTarget("ai_assistant", targetSettingId),
+                        )
+                    }
+                    if (config.aiAssistantEnabled) {
+                        item { index, total ->
+                            val modeKeys = listOf("AUTO", "CHAT", "AGENT")
+                            val modeLabels = listOf("自动（推荐）", "即时问答（无工具）", "完整 Agent 循环")
+                            SettingsDropdownItem(
+                                title = "AI 助手默认模式",
+                                subtitle = "可在助手输入框上方随时切换",
+                                options = modeLabels,
+                                selectedIndex = modeKeys.indexOf(config.aiAssistantDefaultMode).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    manager.updateConfig(config.copy(aiAssistantDefaultMode = modeKeys[idx]))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            val policyKeys = listOf("ASK_MUTATIONS", "ASK_DESTRUCTIVE_ONLY")
+                            val policyLabels = listOf("修改与高风险操作均内联确认", "仅高风险/破坏性操作确认")
+                            SettingsDropdownItem(
+                                title = "工具执行权限策略",
+                                subtitle = "破坏性操作始终强制确认",
+                                options = policyLabels,
+                                selectedIndex = policyKeys.indexOf(config.aiAssistantPermissionPolicy).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    manager.updateConfig(config.copy(aiAssistantPermissionPolicy = policyKeys[idx]))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = "AI 助手专用模型（可选）",
+                                value = config.aiAssistantModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(aiAssistantModel = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = "留空则复用全局主模型；建议选择支持 tool_calls 的强推理模型",
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsButtonItem(
+                                text = "打开 AI 助手工作台",
+                                subtitle = "进入独立对话与 Agent 操作界面（快捷键 Ctrl+Shift+A / ⌘+Shift+A）",
+                                icon = Icons.Rounded.AutoAwesome,
+                                index = index,
+                                total = total,
+                                onClick = {
+                                    navigator.push(cp.player.app.presentation.navigation.AppRoute.AiAssistant())
+                                },
+                            )
+                        }
+                    }
                 }
 
                 when (val progress = alignmentProgress) {
