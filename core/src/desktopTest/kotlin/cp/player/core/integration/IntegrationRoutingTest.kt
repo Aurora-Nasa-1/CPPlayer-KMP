@@ -53,6 +53,7 @@ class IntegrationRoutingTest {
         val default = LocalServerConfig()
         assertEquals(false, default.exposeDataApi, "exposeDataApi 默认必须为 false")
         assertEquals(false, default.allowRemoteControl, "allowRemoteControl 默认必须为 false")
+        assertEquals(false, default.exposeMcp, "exposeMcp 默认必须为 false")
         assertEquals(true, default.exposeStream, "exposeStream 默认保持 true，以兼容既有接收端")
     }
 
@@ -161,6 +162,29 @@ class IntegrationRoutingTest {
             IntegrationCapabilities.of(config(exposeStream = true, allowRemoteControl = false)),
             "没开放远程播控就不该声明 playbackControl —— 能力清单必须反映当前配置",
         )
+        assertEquals(
+            dataFace + listOf("stream", "mcp"),
+            IntegrationCapabilities.of(config(exposeStream = true).copy(exposeMcp = true)),
+            "开放 MCP 后应声明 mcp 能力",
+        )
+    }
+
+    @Test
+    fun `MCP 闸门独立于数据面且复用同一令牌规则`() {
+        val mcpOff = config(exposeDataApi = true, accessToken = "secret").copy(exposeMcp = false)
+        assertEquals(IntegrationGate.FACE_DISABLED, decideMcpGate(mcpOff, "secret", "secret"))
+
+        val mcpOn = config(exposeDataApi = false, accessToken = "secret").copy(exposeMcp = true)
+        assertEquals(IntegrationGate.ALLOW, decideMcpGate(mcpOn, "secret", null))
+        assertEquals(IntegrationGate.ALLOW, decideMcpGate(mcpOn, null, "secret"))
+        assertEquals(IntegrationGate.UNAUTHORIZED, decideMcpGate(mcpOn, "wrong", "secret"))
+        assertEquals(IntegrationGate.UNAUTHORIZED, decideMcpGate(mcpOn, null, null))
+
+        val lanNoToken = config(bindAddress = LocalServerConfig.BIND_ALL, accessToken = "").copy(exposeMcp = true)
+        assertEquals(IntegrationGate.UNAUTHORIZED, decideMcpGate(lanNoToken, null, null))
+
+        val loopbackNoToken = config(bindAddress = LocalServerConfig.BIND_LOOPBACK, accessToken = "").copy(exposeMcp = true)
+        assertEquals(IntegrationGate.ALLOW, decideMcpGate(loopbackNoToken, null, null))
     }
 
     // ============ 路由表 ============
@@ -179,6 +203,7 @@ class IntegrationRoutingTest {
         assertEquals("/api/v1/playback/{action}", IntegrationRoutes.PLAYBACK_ACTION)
         assertEquals("/api/v1/playback/queue", IntegrationRoutes.PLAYBACK_QUEUE)
         assertEquals("/api/v1/events", IntegrationRoutes.EVENTS)
+        assertEquals("/mcp", IntegrationRoutes.MCP)
     }
 
     // ============ 线上契约的序列化形态 ============

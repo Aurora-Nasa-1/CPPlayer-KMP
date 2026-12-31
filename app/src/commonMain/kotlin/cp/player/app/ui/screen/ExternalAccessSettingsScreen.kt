@@ -18,9 +18,11 @@ import androidx.compose.material.icons.filled.Api
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -222,7 +224,7 @@ class ExternalAccessSettingsScreen : RoutePage {
                         onCheckedChange = AppModel::setExposeStream,
                         icon = Icons.Filled.SettingsEthernet,
                         index = 0,
-                        total = 2,
+                        total = 4,
                     )
                     SettingsSwitchItem(
                         title = s.externalAccess.allowApi,
@@ -231,10 +233,33 @@ class ExternalAccessSettingsScreen : RoutePage {
                         onCheckedChange = AppModel::setExposeDataApi,
                         icon = Icons.Filled.Api,
                         index = 1,
-                        total = 2,
+                        total = 4,
+                    )
+                    SettingsSwitchItem(
+                        title = s.externalAccess.allowRemoteControl,
+                        subtitle = s.externalAccess.allowRemoteControlNote,
+                        checked = config.allowRemoteControl,
+                        onCheckedChange = AppModel::setAllowRemoteControl,
+                        icon = Icons.Filled.PlayArrow,
+                        index = 2,
+                        total = 4,
+                    )
+                    SettingsSwitchItem(
+                        title = s.externalAccess.allowMcp,
+                        subtitle = s.externalAccess.allowMcpNote,
+                        checked = config.exposeMcp,
+                        onCheckedChange = AppModel::setExposeMcp,
+                        icon = Icons.Rounded.SmartToy,
+                        index = 3,
+                        total = 4,
                     )
                 }
                 SettingsNote(s.externalAccess.apiSwitchNote)
+
+                if (config.exposeMcp) {
+                    // ---- 4.2 MCP 外部 AI 助手 ----
+                    McpServerSection(s = s, config = config)
+                }
 
                 // 未开启「读取音源数据」时折叠舞台画框面板，仅保留简明提示
                 if (config.exposeDataApi) {
@@ -444,6 +469,117 @@ private fun describePush(s: CpStrings, result: PushResult?): String = when (resu
     is PushResult.Ok -> s.externalAccess.pushOk
     is PushResult.Failed -> s.externalAccess.pushFailed(result.message)
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun McpServerSection(
+    s: CpStrings,
+    config: LocalServerConfig,
+) {
+    val host = resolveAdvertisedHost(config.bindAddress)
+    val mcpUrl = config.mcpUrl(host)
+    val clientConfig = buildMcpClientConfigSnippet(mcpUrl = mcpUrl, token = config.accessToken)
+
+    SettingsSection(s.externalAccess.sectionMcp) {
+        SettingsFieldGroup {
+            CpText(
+                text = s.externalAccess.mcpEndpointLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            SelectionContainer {
+                CpText(
+                    text = mcpUrl,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                )
+            }
+            CpText(
+                text = s.externalAccess.mcpConfigTitle,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            SelectionContainer {
+                CpText(
+                    text = clientConfig,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        shareText(clientConfig)
+                        UiEvents.notify(s.externalAccess.mcpConfigCopied)
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    CpText(s.externalAccess.mcpCopyConfig, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        shareText(mcpUrl)
+                        UiEvents.notify(s.externalAccess.mcpUrlCopied)
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    CpText(s.externalAccess.mcpCopyUrl, maxLines = 1)
+                }
+            }
+        }
+    }
+
+    if (!config.allowRemoteControl) {
+        SettingsNote(
+            text = s.externalAccess.mcpNeedRemoteControlNote,
+            emphasis = SettingsNoteEmphasis.WARNING,
+        )
+    }
+    SettingsNote(s.externalAccess.mcpToolsNote)
+}
+
+private fun buildMcpClientConfigSnippet(mcpUrl: String, token: String): String =
+    if (token.isBlank()) {
+        """
+        {
+          "mcpServers": {
+            "cpplayer": {
+              "url": "$mcpUrl"
+            }
+          }
+        }
+        """.trimIndent()
+    } else {
+        """
+        {
+          "mcpServers": {
+            "cpplayer": {
+              "url": "$mcpUrl",
+              "headers": {
+                "Authorization": "Bearer $token"
+              }
+            }
+          }
+        }
+        """.trimIndent()
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

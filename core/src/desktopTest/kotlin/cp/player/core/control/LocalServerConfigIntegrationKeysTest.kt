@@ -39,6 +39,7 @@ class LocalServerConfigIntegrationKeysTest {
             exposeStream = false,
             exposeDataApi = true,
             allowRemoteControl = true,
+            exposeMcp = true,
         )
 
         LocalServerConfigStore.write(settings, config)
@@ -47,6 +48,7 @@ class LocalServerConfigIntegrationKeysTest {
         assertFalse(read.exposeStream)
         assertTrue(read.exposeDataApi)
         assertTrue(read.allowRemoteControl)
+        assertTrue(read.exposeMcp)
     }
 
     @Test
@@ -70,6 +72,7 @@ class LocalServerConfigIntegrationKeysTest {
         assertTrue(read.exposeStream, "媒体面默认开，保持既有接收端行为")
         assertFalse(read.exposeDataApi, "读不出新键时必须保持数据面关闭")
         assertFalse(read.allowRemoteControl, "读不出新键时必须保持远程播控关闭")
+        assertFalse(read.exposeMcp, "读不出新键时必须保持 MCP 关闭")
     }
 
     @Test
@@ -77,11 +80,13 @@ class LocalServerConfigIntegrationKeysTest {
         val settings = FakeSettings()
         settings.putString(LocalServerConfig.KEY_EXPOSE_DATA_API, "TRUE")
         settings.putString(LocalServerConfig.KEY_ALLOW_REMOTE_CONTROL, "yes")
+        settings.putString(LocalServerConfig.KEY_EXPOSE_MCP, "1")
 
         val read = LocalServerConfigStore.read(settings)
 
         assertFalse(read.exposeDataApi, "`TRUE` 不是严格布尔串，应回退默认（关闭）")
         assertFalse(read.allowRemoteControl, "`yes` 不是严格布尔串，应回退默认（关闭）")
+        assertFalse(read.exposeMcp, "`1` 不是严格布尔串，应回退默认（关闭）")
     }
 
     @Test
@@ -112,6 +117,7 @@ class LocalServerConfigIntegrationKeysTest {
 
         assertEquals("http://127.0.0.1:8080", cfg.baseUrl())
         assertEquals("${cfg.baseUrl()}/stream", cfg.streamUrl())
+        assertEquals("${cfg.baseUrl()}/mcp", cfg.mcpUrl())
         assertFalse(
             cfg.baseUrl().endsWith("/stream"),
             "baseUrl 不能带路径，否则拼 /api/v1 会得到 /stream/api/v1",

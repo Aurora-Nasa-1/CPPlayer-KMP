@@ -5,6 +5,7 @@ import cp.player.core.integration.IntegrationGate
 import cp.player.core.integration.IntegrationRouteMount
 import cp.player.core.integration.KtorIntegrationRoutesHandle
 import cp.player.core.integration.decideDataApiGate
+import cp.player.core.integration.decideMcpGate
 import cp.player.core.integration.parseBearerToken
 import cp.player.core.integration.respondIntegrationError
 import cp.player.core.util.isTcpPortBindable
@@ -138,12 +139,14 @@ internal class KtorLocalServer(
                     // 路由表里没有 OPTIONS 的路由，默认会被 Ktor 判成 405，因此这里兜一条。
                     options("{...}") { call.respondText(text = "", status = HttpStatusCode.NoContent) }
 
-                    // 数据面：只负责「挂上去 + 提供闸门」，路由定义留在 integration 包。
+                    // 数据面与 MCP：只负责「挂上去 + 提供闸门」，路由定义留在 integration 包。
                     // 若传入的不是 JVM 实现（理论上不会），这里静默不挂载 ——
-                    // 数据面本就是可选面，缺它不影响媒体面。
-                    (integration as? KtorIntegrationRoutesHandle)?.mountInto(this) { call ->
-                        call.ensureDataFaceAuthorized()
-                    }
+                    // 数据面与 MCP 本就是可选面，缺它不影响媒体面。
+                    (integration as? KtorIntegrationRoutesHandle)?.mountInto(
+                        routing = this,
+                        gate = { call -> call.ensureDataFaceAuthorized() },
+                        mcpGate = { call -> call.ensureMcpAuthorized() },
+                    )
                 }
             }
             server.start(wait = false)
@@ -260,6 +263,36 @@ internal class KtorLocalServer(
         }
     }
 
+    /**
+     * MCP 面闸门：受独立开关 `exposeMcp` 控制，复用同一套令牌规则。
+     */
+    private suspend fun ApplicationCall.ensureMcpAuthorized(): Boolean {
+        val gate = decideMcpGate(
+            config = activeConfig(),
+            bearerToken = parseBearerToken(request.headers[HttpHeaders.Authorization]),
+            queryToken = request.queryParameters["token"],
+        )
+        return when (gate) {
+            IntegrationGate.ALLOW -> true
+            IntegrationGate.FACE_DISABLED -> {
+                respondIntegrationError(
+                    HttpStatusCode.Forbidden,
+                    ApiErrorCodes.FACE_DISABLED,
+                    "MCP 服务未开放（local_server_expose_mcp = false）",
+                )
+                false
+            }
+            IntegrationGate.UNAUTHORIZED -> {
+                respondIntegrationError(
+                    HttpStatusCode.Unauthorized,
+                    ApiErrorCodes.UNAUTHORIZED,
+                    "令牌缺失或不匹配",
+                )
+                false
+            }
+        }
+    }
+
     // ============ 工具 ============
 
     private fun jsonError(message: String, code: Int = 500) = buildJsonObject {
@@ -331,8 +364,12 @@ private fun Application.installCrossOriginSupport(activeConfig: () -> LocalServe
         // 令牌走 Authorization 头（不是 Cookie），所以通配源不会被别的站点借到用户身份。
         val response = context.response
         response.header("Access-Control-Allow-Origin", "*")
-        response.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        response.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
+        response.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        response.header(
+            "Access-Control-Allow-Headers",
+            "Authorization, Content-Type, Range, Accept, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID",
+        )
+        response.header("Access-Control-Expose-Headers", "Mcp-Session-Id")
         response.header("Access-Control-Max-Age", "600")
         response.header("Access-Control-Allow-Private-Network", "true")
     }

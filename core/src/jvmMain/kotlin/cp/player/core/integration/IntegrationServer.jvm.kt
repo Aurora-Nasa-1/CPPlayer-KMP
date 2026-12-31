@@ -1,13 +1,16 @@
 package cp.player.core.integration
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.Routing
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import java.io.Writer
@@ -51,14 +54,21 @@ internal class KtorIntegrationRoutes(
     private val service: IntegrationService,
 ) : KtorIntegrationRoutesHandle {
 
+    private val mcpHandler = IntegrationMcpHandler(service)
+
     /**
-     * 把数据面路由挂进宿主引擎的 `routing { }`。
+     * 把数据面与 MCP 路由挂进宿主引擎的 `routing { }`。
      *
-     * @param gate 由宿主提供的闸门。它持有「实时配置读取器」并按
+     * @param gate 由宿主提供的数据面闸门。它持有「实时配置读取器」并按
      *   [decideDataApiGate] 判定；返回 `false` 表示**已经自行响应**过，
      *   路由处理器必须立即返回，不能再写响应体。
+     * @param mcpGate 由宿主提供的 MCP 面闸门，按 [decideMcpGate] 判定。
      */
-    override fun mountInto(routing: Routing, gate: suspend (ApplicationCall) -> Boolean) {
+    override fun mountInto(
+        routing: Routing,
+        gate: suspend (ApplicationCall) -> Boolean,
+        mcpGate: suspend (ApplicationCall) -> Boolean,
+    ) {
         routing.get(IntegrationRoutes.META) {
             if (!gate(call)) return@get
             call.respondIntegrationJson(IntegrationJson.encodeToString(MetaDto.serializer(), service.meta()))
@@ -128,6 +138,40 @@ internal class KtorIntegrationRoutes(
                 status = HttpStatusCode.OK,
             )
         }
+
+        // ---- MCP Streamable HTTP（无状态） ----
+        routing.post(IntegrationRoutes.MCP) {
+            if (!mcpGate(call)) return@post
+            val body = runCatching { call.receiveText() }.getOrNull().orEmpty()
+            when (val response = mcpHandler.handle(body)) {
+                is McpHttpResponse.Accepted -> call.respondText("", status = HttpStatusCode.Accepted)
+                is McpHttpResponse.Json -> call.respondText(
+                    text = response.body,
+                    contentType = ContentType.Application.Json.withCharset(Charsets.UTF_8),
+                    status = HttpStatusCode.fromValue(response.status),
+                )
+            }
+        }
+
+        routing.get(IntegrationRoutes.MCP) {
+            if (!mcpGate(call)) return@get
+            call.response.header(HttpHeaders.Allow, "POST, OPTIONS")
+            call.respondIntegrationError(
+                HttpStatusCode.MethodNotAllowed,
+                ApiErrorCodes.UNSUPPORTED,
+                "此 MCP 端点为无状态 Streamable HTTP，请使用 POST 发送 JSON-RPC 请求",
+            )
+        }
+
+        routing.delete(IntegrationRoutes.MCP) {
+            if (!mcpGate(call)) return@delete
+            call.response.header(HttpHeaders.Allow, "POST, OPTIONS")
+            call.respondIntegrationError(
+                HttpStatusCode.MethodNotAllowed,
+                ApiErrorCodes.UNSUPPORTED,
+                "此 MCP 端点为无状态模式，无需关闭会话",
+            )
+        }
     }
 }
 
@@ -139,7 +183,11 @@ internal class KtorIntegrationRoutes(
  * 这个内部接口就是那道缝。
  */
 internal interface KtorIntegrationRoutesHandle : IntegrationRouteMount {
-    fun mountInto(routing: Routing, gate: suspend (ApplicationCall) -> Boolean)
+    fun mountInto(
+        routing: Routing,
+        gate: suspend (ApplicationCall) -> Boolean,
+        mcpGate: suspend (ApplicationCall) -> Boolean = gate,
+    )
 }
 
 /**

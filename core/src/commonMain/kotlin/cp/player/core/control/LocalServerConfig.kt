@@ -77,6 +77,15 @@ data class LocalServerConfig(
      * 「数据面开着」≠「有写能力」—— 集成方只看数据面开关就会在写操作上撞 403。
      */
     val allowRemoteControl: Boolean = false,
+
+    /**
+     * 是否对外提供 **MCP（Model Context Protocol）** 服务（`POST /mcp`，Streamable HTTP）。
+     *
+     * **默认关闭**（fail-closed）：开启后外部 AI 助手（Claude、Cursor、Cherry Studio 等）
+     * 可连接本机读取播放状态、歌词与搜索音乐；播控类写操作仍受 [allowRemoteControl] 二次把关。
+     * 路由级开关，改动即时生效，不重启监听端口。
+     */
+    val exposeMcp: Boolean = false,
 ) {
 
     /** 本机是否静音（音频只从接收端出）。 */
@@ -108,6 +117,9 @@ data class LocalServerConfig(
     /** 流输出地址（接收端拉流用）。由 [baseUrl] 拼出，避免两处各写一遍端口。 */
     fun streamUrl(host: String = bindAddress): String = "${baseUrl(host)}/stream"
 
+    /** MCP Streamable HTTP 端点地址。由 [baseUrl] 拼出。 */
+    fun mcpUrl(host: String = bindAddress): String = "${baseUrl(host)}/mcp"
+
     /** 某一曲目的流地址（接收端按曲目拉流）。 */
     fun streamUrlFor(mediaId: String, host: String = bindAddress): String {
         val base = "${streamUrl(host)}?mediaId=${encodeQuery(mediaId)}"
@@ -138,6 +150,7 @@ data class LocalServerConfig(
         const val KEY_EXPOSE_STREAM = "local_server_expose_stream"
         const val KEY_EXPOSE_DATA_API = "local_server_expose_data_api"
         const val KEY_ALLOW_REMOTE_CONTROL = "local_server_allow_remote_control"
+        const val KEY_EXPOSE_MCP = "local_server_expose_mcp"
 
         val PORT_RANGE = 1024..65535
         val BIND_OPTIONS = listOf(BIND_LOOPBACK, BIND_ALL)
@@ -195,6 +208,8 @@ object LocalServerConfigStore {
             ?.toBooleanStrictOrNull() ?: false,
         allowRemoteControl = settings.getString(LocalServerConfig.KEY_ALLOW_REMOTE_CONTROL)
             ?.toBooleanStrictOrNull() ?: false,
+        exposeMcp = settings.getString(LocalServerConfig.KEY_EXPOSE_MCP)
+            ?.toBooleanStrictOrNull() ?: false,
     )
 
     /** 写入全部字段。 */
@@ -212,6 +227,7 @@ object LocalServerConfigStore {
         settings.putString(LocalServerConfig.KEY_EXPOSE_STREAM, config.exposeStream.toString())
         settings.putString(LocalServerConfig.KEY_EXPOSE_DATA_API, config.exposeDataApi.toString())
         settings.putString(LocalServerConfig.KEY_ALLOW_REMOTE_CONTROL, config.allowRemoteControl.toString())
+        settings.putString(LocalServerConfig.KEY_EXPOSE_MCP, config.exposeMcp.toString())
     }
 
     /** 确保令牌已生成（首次启用时调用），返回生效值。 */

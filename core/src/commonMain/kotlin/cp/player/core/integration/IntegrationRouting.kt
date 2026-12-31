@@ -25,6 +25,9 @@ object IntegrationRoutes {
     /** 字面段 `queue` 优先于 `{action}` 参数段匹配，二者不冲突；`queue` 因此不能再当动作名。 */
     const val PLAYBACK_QUEUE = "$API_PREFIX/playback/queue"
     const val EVENTS = "$API_PREFIX/events"
+
+    /** MCP Streamable HTTP 端点（独立路由级开关 `exposeMcp`，复用同一套令牌规则）。 */
+    const val MCP = "/mcp"
 }
 
 /**
@@ -76,6 +79,24 @@ fun decideDataApiGate(
     // ⚠️ 空串要当「没给」处理：`Authorization: Bearer ` 不该遮蔽一个正确的 query 令牌。
     val provided = bearerToken?.takeIf { it.isNotEmpty() } ?: queryToken
 
+    return if (isTokenSatisfied(config, provided)) IntegrationGate.ALLOW else IntegrationGate.UNAUTHORIZED
+}
+
+/**
+ * MCP 面闸门。
+ *
+ * 与 [decideDataApiGate] 遵循同一条安全规则（面 > 令牌、Bearer 优先且不回退 query、
+ * 共用 [isTokenSatisfied]），但受独立开关 [LocalServerConfig.exposeMcp] 控制，
+ * 以便只想接入外部 AI 助手的用户不必同时开放 REST 数据面。
+ */
+fun decideMcpGate(
+    config: LocalServerConfig,
+    bearerToken: String?,
+    queryToken: String?,
+): IntegrationGate {
+    if (!config.exposeMcp) return IntegrationGate.FACE_DISABLED
+
+    val provided = bearerToken?.takeIf { it.isNotEmpty() } ?: queryToken
     return if (isTokenSatisfied(config, provided)) IntegrationGate.ALLOW else IntegrationGate.UNAUTHORIZED
 }
 

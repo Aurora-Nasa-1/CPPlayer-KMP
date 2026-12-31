@@ -19,6 +19,7 @@
 | `POST /api/v1/playback/queue` | POST | 点播 / 入队 | 数据面 + 远程播控 |
 | `GET /api/v1/events` | GET | 播放状态 SSE | 数据面 |
 | `GET /stream` | GET | 媒体面字节直通 | 媒体面（默认开） |
+| `POST /mcp` | POST | 无状态 Streamable HTTP MCP 端点 | MCP（默认关） |
 
 ## 2. 先读：契约边界
 
@@ -98,7 +99,8 @@ Android 没有 `~/.cpplayer`，发现方式退化为「用户在设置页读地�
 |---|---|---|---|
 | 媒体面 | `local_server_expose_stream` | 开 | `GET /stream` |
 | 数据面 | `local_server_expose_data_api` | 关 | `/api/v1/...` |
-| 远程播控 | `local_server_allow_remote_control` | 关 | `POST /api/v1/playback/{action}` |
+| 远程播控 | `local_server_allow_remote_control` | 关 | `POST /api/v1/playback/{action}`、`POST /api/v1/playback/queue` 及 MCP 写工具 |
+| MCP | `local_server_expose_mcp` | 关 | `POST /mcp`（独立于数据面开关，复用同一访问令牌） |
 
 数据面与远程播控是两道独立的门：数据面开着只说明读端点能用；写端点还要再开远程播控。默认值对应最常见的用法：让别的软件读我的音乐，但别动我的播放器。
 
@@ -208,6 +210,7 @@ Authorization: Bearer <accessToken>     ← 推荐，日志友好
 | `playbackQueue` | 点播 / 入队（`POST /playback/queue`），与 `playbackControl` 同一道开关 |
 | `events` | 播放状态事件流（SSE） |
 | `stream` | 媒体面可用，随 `local_server_expose_stream` 变化 |
+| `mcp` | MCP Streamable HTTP 端点可用，随 `local_server_expose_mcp` 变化 |
 
 按能力清单分支，不要按本文表格分支：未来新增能力只追加字符串，不破坏已有逻辑。
 
@@ -503,6 +506,32 @@ GET /stream?mediaId=<URL 编码的 mediaId>&token=<token>
 `mediaId` 形如 `{providerId}://{resourceType}/{resourceId}`，例如 `netease://song/12345`、`local://audio//abs/path`；含 `://` 与 `/`，必须 URL 编码。
 
 本地曲目走白名单查找（只在已扫描入库的条目里找），`mediaId=local://audio//任意路径` 读不到任意文件。
+
+## 14.5 `POST /mcp`（MCP Streamable HTTP）
+
+面向外部 AI 助手（Claude Code、Cursor、Cherry Studio、Cline 等）的无状态 Model Context Protocol（JSON-RPC 2.0）端点。
+
+- **前置开关**：`local_server_expose_mcp`（默认关闭，独立于 `local_server_expose_data_api`）。
+- **鉴权**：复用同一套访问令牌规则（推荐 `Authorization: Bearer <token>`，也兼容 `?token=<token>`）。
+- **协议**：兼容 `2025-06-18` / `2025-03-26` / `2024-11-05`；仅通知请求返回 `202 Accepted`；`GET /mcp` 与 `DELETE /mcp` 返回 `405 Method Not Allowed`。
+- **工具清单**：
+  - 只读（开启 MCP 即可用）：`get_playback_state`、`get_current_lyrics`、`search_music`、`get_track_detail`、`list_providers`
+  - 播控写操作（需同时开启 `local_server_allow_remote_control`）：`control_playback`（`play`/`pause`/`toggle`/`next`/`previous`）、`play_tracks`、`add_to_queue`、`add_next_to_queue`、`seek_to`、`set_volume`、`set_playback_mode`、`play_at_index`
+
+客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "cpplayer": {
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer <accessToken>"
+      }
+    }
+  }
+}
+```
 
 ## 15. 明确不做
 

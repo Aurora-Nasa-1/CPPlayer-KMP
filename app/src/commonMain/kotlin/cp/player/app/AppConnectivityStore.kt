@@ -81,6 +81,11 @@ internal class AppConnectivityStore(
     fun setAllowRemoteControl(enabled: Boolean) =
         updateLocalServer(_localServerConfig.value.copy(allowRemoteControl = enabled))
 
+    fun setExposeMcp(enabled: Boolean) {
+        val current = _localServerConfig.value
+        updateLocalServer(current.copy(exposeMcp = enabled, accessToken = ensureTokenIfNeeded(enabled, current)))
+    }
+
     fun regenerateLocalServerToken(): String {
         val token = LocalServerConfigStore.regenerateToken(settings)
         updateLocalServer(_localServerConfig.value.copy(accessToken = token))

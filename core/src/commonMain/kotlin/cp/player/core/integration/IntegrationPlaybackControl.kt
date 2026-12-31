@@ -1,5 +1,7 @@
 package cp.player.core.integration
 
+import cp.player.core.playback.RepeatMode
+
 /**
  * 对外播控的**收窄**接口。
  *
@@ -52,5 +54,30 @@ interface IntegrationPlaybackControl {
     /** 插到当前曲目之后。 */
     suspend fun addNextToQueue(mediaId: String) {
         throw UnsupportedOperationException("addNextToQueue")
+    }
+
+    /** 跳转到指定播放进度（毫秒）。仅 MCP 播控工具使用，REST v1 契约保持不变。 */
+    suspend fun seekTo(positionMs: Long) {
+        throw UnsupportedOperationException("seekTo")
+    }
+
+    /** 设置播放器音量（`0.0..1.0`）。仅 MCP 播控工具使用。 */
+    suspend fun setVolume(volume: Float) {
+        throw UnsupportedOperationException("setVolume")
+    }
+
+    /** 设置循环模式。仅 MCP 播控工具使用。 */
+    suspend fun setRepeatMode(mode: RepeatMode) {
+        throw UnsupportedOperationException("setRepeatMode")
+    }
+
+    /** 设置随机播放开关。仅 MCP 播控工具使用。 */
+    suspend fun setShuffle(enabled: Boolean) {
+        throw UnsupportedOperationException("setShuffle")
+    }
+
+    /** 跳转到队列指定下标播放。仅 MCP 播控工具使用。 */
+    suspend fun playAt(index: Int) {
+        throw UnsupportedOperationException("playAt")
     }
 }

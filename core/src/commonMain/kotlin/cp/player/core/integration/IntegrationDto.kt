@@ -98,6 +98,9 @@ object IntegrationCapabilities {
     /** 媒体面（`/stream`）可用。 */
     const val STREAM = "stream"
 
+    /** MCP Streamable HTTP 端点（`POST /mcp`）可用，随 `exposeMcp` 变化。 */
+    const val MCP = "mcp"
+
     /**
      * 当前配置下真正可用的能力。
      *
@@ -117,6 +120,7 @@ object IntegrationCapabilities {
             add(PLAYBACK_CONTROL)
             add(PLAYBACK_QUEUE)
         }
+        if (config.exposeMcp) add(MCP)
     }
 }
 

@@ -11,6 +11,7 @@ import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
 import cp.player.core.playback.LyricsState
 import cp.player.core.playback.PlaybackUiState
+import cp.player.core.playback.RepeatMode
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -371,6 +372,94 @@ class IntegrationService(
             }
         } catch (e: UnsupportedOperationException) {
             return IntegrationResult.Failure(FailureKind.UNSUPPORTED, "当前播放内核不支持队列写入")
+        }
+        return IntegrationResult.Ok(playback())
+    }
+
+    // ============ 内部/MCP 扩展播控 ============
+
+    internal fun remoteControlEnabled(): Boolean = config().allowRemoteControl
+
+    /**
+     * MCP 专用播放状态切换（play/pause）。
+     * 保持 REST v1 [PlaybackAction.SUPPORTED] 契约不变。
+     */
+    internal suspend fun togglePlayback(): IntegrationResult<PlaybackDto> {
+        ensureRemoteControl()?.let { return it }
+        val control = playbackControl()
+        val currentlyPlaying = playbackState().value.isPlaying
+        withContext(controlDispatcher) {
+            if (currentlyPlaying) control.pause() else control.play()
+        }
+        return IntegrationResult.Ok(playback())
+    }
+
+    internal suspend fun seekTo(positionMs: Long): IntegrationResult<PlaybackDto> {
+        ensureRemoteControl()?.let { return it }
+        if (positionMs < 0L) {
+            return IntegrationResult.Failure(FailureKind.BAD_REQUEST, "positionMs 不能为负数，收到 $positionMs")
+        }
+        val durationMs = playbackState().value.durationMs
+        val target = if (durationMs > 0L) positionMs.coerceAtMost(durationMs) else positionMs
+        val control = playbackControl()
+        return runControlAction("seekTo") { control.seekTo(target) }
+    }
+
+    internal suspend fun setVolume(volume: Float): IntegrationResult<PlaybackDto> {
+        ensureRemoteControl()?.let { return it }
+        if (volume.isNaN() || volume < 0f || volume > 1f) {
+            return IntegrationResult.Failure(FailureKind.BAD_REQUEST, "volume 必须在 0.0..1.0 之间，收到 $volume")
+        }
+        val control = playbackControl()
+        return runControlAction("setVolume") { control.setVolume(volume) }
+    }
+
+    internal suspend fun setPlaybackMode(
+        repeatMode: RepeatMode?,
+        shuffle: Boolean?,
+    ): IntegrationResult<PlaybackDto> {
+        ensureRemoteControl()?.let { return it }
+        if (repeatMode == null && shuffle == null) {
+            return IntegrationResult.Failure(FailureKind.BAD_REQUEST, "repeatMode 与 shuffle 至少需提供一个")
+        }
+        val control = playbackControl()
+        return runControlAction("setPlaybackMode") {
+            repeatMode?.let { control.setRepeatMode(it) }
+            shuffle?.let { control.setShuffle(it) }
+        }
+    }
+
+    internal suspend fun playAt(index: Int): IntegrationResult<PlaybackDto> {
+        ensureRemoteControl()?.let { return it }
+        val queueSize = playbackState().value.queue.size
+        if (index !in 0 until queueSize) {
+            return IntegrationResult.Failure(
+                FailureKind.BAD_REQUEST,
+                "index 越界：$index（当前队列共 $queueSize 首）",
+            )
+        }
+        val control = playbackControl()
+        return runControlAction("playAt") { control.playAt(index) }
+    }
+
+    private fun ensureRemoteControl(): IntegrationResult.Failure? =
+        if (!config().allowRemoteControl) {
+            IntegrationResult.Failure(
+                FailureKind.FACE_DISABLED,
+                "未开放远程播控（allowRemoteControl=false）。请在设置「外部访问」中开启「允许远程控制播放」。",
+            )
+        } else {
+            null
+        }
+
+    private suspend fun runControlAction(
+        name: String,
+        block: suspend () -> Unit,
+    ): IntegrationResult<PlaybackDto> {
+        try {
+            withContext(controlDispatcher) { block() }
+        } catch (_: UnsupportedOperationException) {
+            return IntegrationResult.Failure(FailureKind.UNSUPPORTED, "当前播放内核不支持 $name")
         }
         return IntegrationResult.Ok(playback())
     }
