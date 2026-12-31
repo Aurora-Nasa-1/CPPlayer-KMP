@@ -231,9 +231,9 @@ internal class XiaomiSuperIslandBridge(
 
     private fun dispatch(notification: Notification, trackKey: String) {
         if (!enabled) return
-        // 隔离窗口：标准档「阻断 → 发通知 → 延迟恢复」，增强档「阻断后保持到暂停」。
-        // 未授予 Shizuku 权限时 aroundPublish 直接发出去 —— 基础可用性不受隔离影响。
-        isolation.aroundPublish {
+        // 隔离窗口：IO 线程串行化阻断 → 发通知 →（标准档）延迟恢复。
+        // 未授予 Shizuku 权限或阻断失败时仍直接发出 —— 基础可用性不受隔离影响。
+        isolation.aroundPublish(isActive = { enabled }) {
             XiaomiSuperIslandLyricService.publish(appContext, notification)
         }
         Log.d(TAG, "Published super island lyric for $trackKey")
@@ -244,7 +244,6 @@ internal class XiaomiSuperIslandBridge(
         val artwork = artworkProvider?.currentArtwork()
         val coverIcon = refreshArtwork(artwork, request.trackKey)
         val accentHex = request.accentColor.toHexArgb()
-        val textColor = if (active.textColorEnabled) accentHex else DEFAULT_NEUTRAL_TEXT
         val progressColor = if (active.progressColorEnabled) accentHex else DEFAULT_NEUTRAL_TEXT
         val titleWithArtist = listOf(request.track.title, request.track.artist)
             .filter { it.isNotBlank() }
@@ -268,7 +267,7 @@ internal class XiaomiSuperIslandBridge(
             tickerPic = coverKey ?: appKey
 
             chatInfo {
-                picProfile = coverKey
+                picProfile = coverKey ?: appKey
                 title = request.fullLyric
                 content = titleWithArtist
                 appIconPkg = appContext.packageName
@@ -327,11 +326,9 @@ internal class XiaomiSuperIslandBridge(
 
                 smallIslandArea {
                     combinePicInfo {
-                        if (smallIslandKey != null) {
-                            picInfo {
-                                type = 1
-                                pic = smallIslandKey
-                            }
+                        picInfo {
+                            type = 1
+                            pic = smallIslandKey ?: appKey
                         }
                         progressInfo {
                             progress = request.progress
@@ -375,6 +372,7 @@ internal class XiaomiSuperIslandBridge(
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setColor(request.accentColor)
             .addExtras(extras)
+        coverIcon?.let { builder.setLargeIcon(it) }
         if (openApp != null) builder.setContentIntent(openApp)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

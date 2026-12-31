@@ -33,6 +33,7 @@ rootProject.name = "CPPlayer"
 
 include(":core")
 include(":provider-sdk-kmp")
+include(":hidden-api")
 include(":app")
 include(":app-android")
 include(":flick-license-server")

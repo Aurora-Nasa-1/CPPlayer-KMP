@@ -139,6 +139,12 @@
 -dontwarn moe.shizuku.**
 -dontwarn rikka.shizuku.**
 -dontwarn org.lsposed.hiddenapibypass.**
+# XmsfFirewall references compile-only boot-classpath firewall stubs directly so Android 16
+# reflection omissions cannot break HyperOS Super Island XMSF isolation.
+-dontwarn android.net.IConnectivityManager
+-dontwarn android.net.IConnectivityManager$Stub
+-dontwarn android.os.INetworkManagementService
+-dontwarn android.os.INetworkManagementService$Stub
 
 # ---------------------------------------------------------------------------
 # 11. Sentry NDK (libsentry 原生崩溃监控)

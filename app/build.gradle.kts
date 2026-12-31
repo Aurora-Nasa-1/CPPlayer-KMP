@@ -162,6 +162,7 @@ kotlin {
                 implementation(libs.shizuku.api)
                 implementation(libs.shizuku.provider)
                 implementation(libs.hidden.api.bypass)
+                compileOnly(project(":hidden-api"))
             }
         }
         getByName("desktopMain") {

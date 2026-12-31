@@ -1,47 +1,40 @@
 /*
- * 新增文件（非直接移植）。
- * 移植指南见 XIAOMI_SUPER_ISLAND_PORTING.md §5.4「三种隔离模式」。
+ * 新增文件（非直接移植），调度语义对齐 Halcyon XiaomiSuperIslandLyricBridge.dispatch。
+ * 三档隔离（OFF / STANDARD / ENHANCED）全链路运行在 Dispatchers.IO + Mutex + generation 串行化，
+ * 避免主线程阻塞、并发竞态，并保证恢复操作落在 NonCancellable 中。
  * See THIRD_PARTY_LICENSES.md.
  */
 package cp.player.app.platform.lyricpush
 
-import cp.player.core.lyricpush.*
-
 import android.content.Context
 import android.util.Log
+import cp.player.core.lyricpush.XiaomiSuperIslandConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
- * XMSF 隔离的**调度**：把「什么时候阻断、什么时候恢复」和「怎么阻断」分开。
- *
- * 三档行为（移植指南 §5.4）：
+ * XMSF 隔离调度器：负责「什么时候阻断 / 发布 / 恢复」。
  *
  * | 档位 | 行为 |
  * | --- | --- |
- * | OFF | 不动 XMSF，直接发通知 |
- * | STANDARD | 阻断 → 发通知 → 等 `blockDurationMs` → 恢复 |
- * | ENHANCED | 播放期间保持阻断，暂停 / 关闭 / 切档时才恢复 |
- *
- * ### 与移植指南的一处实现差异（等价且更稳）
- * 指南的增强档用「generation 计数器」防止旧协程恢复网络。这里改用**取消并重排一个
- * 待执行的恢复任务**（[restoreJob]）：标准档下每来一帧就取消上一次的延迟恢复、
- * 重新计时，效果与 generation 判据相同，但不需要在恢复时再回头比对代际 ——
- * 被取消的协程根本不会执行到 `restore`。
- *
- * ### 切歌不恢复
- * 增强档在换歌时**不先恢复再阻断**（指南明确要求，否则换歌间隙会失败）：
- * [ensureBlocked] 是幂等的，阻断一次之后整段播放期都不会再动它。
- *
- * ⚠️ 所有方法都在主线程调用（由 `AndroidLyricPusher` 的 Main.immediate 作用域驱动），
- * 因此这里不做额外加锁。
+ * | OFF | 若此前有阻断则异步恢复，同时直接发通知 |
+ * | STANDARD | IO 加锁阻断 → 发通知 → delay(blockDurationMs) → 若无更新帧则恢复 |
+ * | ENHANCED | IO 加锁阻断 → 发通知，播放期保持阻断，暂停 / 关闭 / 切档时才恢复 |
  */
 internal class XmsfIsolationController(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
+    private val networkMutex = Mutex()
+    private val stateLock = Any()
 
     @Volatile
     private var mode = XiaomiSuperIslandConfig.XmsfIsolationMode.OFF
@@ -49,81 +42,138 @@ internal class XmsfIsolationController(
     @Volatile
     private var blockDurationMs = XiaomiSuperIslandConfig.DEFAULT_XMSF_BLOCK_MS.toLong()
 
-    /** 当前是否处于「本控制器下发了阻断」的状态。用于恢复的幂等判断。 */
+    /** 当前是否已成功下发 XMSF 阻断（只在持有 [networkMutex] 时读写）。 */
     @Volatile
     private var blocked = false
+    @Volatile
+    private var blockedAtEpoch = -1L
 
-    private var restoreJob: Job? = null
+    private var dispatchGeneration = 0L
+    private var networkJob: Job? = null
 
-    /** 应用新档位；档位变化时先把网络还原，避免从增强档切走后一直断着。 */
+    /** 应用新档位；切走增强档或关掉时异步还原 XMSF 网络。 */
     fun applyMode(mode: XiaomiSuperIslandConfig.XmsfIsolationMode, blockDurationMs: Int) {
-        val changed = this.mode != mode
+        val previous = this.mode
+        val changed = previous != mode
         this.mode = mode
         this.blockDurationMs = blockDurationMs.coerceAtLeast(0).toLong()
         if (changed) {
-            // 一行诊断（移植指南 §10 的 `permission check` 那一栏）：只在档位变化时打，
-            // 逐帧打会把日志刷爆，而档位变化恰好是排查「为什么没生效」的第一个观察点。
             Log.d(
                 TAG,
                 "isolation mode=$mode binderAlive=${ShizukuPermissions.isBinderAlive()} " +
                     "granted=${ShizukuPermissions.isGranted()} blockMs=$blockDurationMs",
             )
-            restoreNow()
+            if (mode == XiaomiSuperIslandConfig.XmsfIsolationMode.OFF ||
+                previous == XiaomiSuperIslandConfig.XmsfIsolationMode.ENHANCED
+            ) {
+                restoreNow()
+            }
         }
     }
 
-    /** 当前档位（诊断 / UI 用）。 */
     fun currentMode(): XiaomiSuperIslandConfig.XmsfIsolationMode = mode
 
-    /** 当前是否已阻断（诊断用）。 */
     fun isBlocked(): Boolean = blocked
 
     /**
-     * 在「隔离窗口」内执行一次通知发布。
+     * 在隔离窗口内执行通知发布。
      *
-     * 未授予 Shizuku 权限时**静默退化为直接发送** —— 与 OFF 档等价，绝不因为
-     * 隔离不可用而放弃发通知（否则未装 Shizuku 的用户会连普通通知都收不到）。
+     * - 未开启隔离或未授予 Shizuku 权限时**直接发布**，绝不因为隔离不可用而丢弃歌词。
+     * - 阻断失败同样**照常发布**（部分 HyperOS 版本不依赖断网旁路）。
      */
-    fun aroundPublish(publish: () -> Unit) {
+    fun aroundPublish(isActive: () -> Boolean = { true }, publish: () -> Unit) {
         val active = mode
+        val duration = blockDurationMs
+        val generation = synchronized(stateLock) { ++dispatchGeneration }
+        networkJob?.cancel()
+
         if (active == XiaomiSuperIslandConfig.XmsfIsolationMode.OFF || !ShizukuPermissions.isGranted()) {
+            restoreAsync(expectedGeneration = generation)
             publish()
             return
         }
-        val blockedNow = ensureBlocked()
-        publish()
-        if (blockedNow && active == XiaomiSuperIslandConfig.XmsfIsolationMode.STANDARD) {
-            scheduleRestore()
+
+        networkJob = scope.launch(Dispatchers.IO) {
+            networkMutex.withLock {
+                if (!isCurrent(generation) || !isActive()) return@withLock
+                if (!blocked || blockedAtEpoch != XmsfFirewall.cacheEpoch()) {
+                    blockLocked()
+                }
+                if (!isCurrent(generation) || !isActive()) return@withLock
+                publish()
+                if (active == XiaomiSuperIslandConfig.XmsfIsolationMode.ENHANCED) {
+                    return@withLock
+                }
+                try {
+                    delay(duration)
+                } catch (_: CancellationException) {
+                    // 下一帧已接管恢复窗口。
+                }
+                if (isCurrent(generation)) {
+                    restoreLocked()
+                }
+            }
         }
     }
 
-    /** 立即恢复网络（暂停 / 关闭功能 / 切档 / 清空歌词 / 进程退出时调用）。 */
+    /** 立即异步恢复 XMSF 网络（暂停 / 关闭 / 切档 / 清空歌词 / 进程退出时调用）。 */
     fun restoreNow() {
-        restoreJob?.cancel()
-        restoreJob = null
+        val generation = synchronized(stateLock) { ++dispatchGeneration }
+        networkJob?.cancel()
+        networkJob = null
         if (!blocked) return
-        // 先置位再发调用：若恢复调用抛异常，也不会把自己卡在「以为还阻断着」的状态。
-        blocked = false
-        runCatching { XmsfFirewall.restore(context) }
-            .onFailure { Log.w(TAG, "restore XMSF networking failed", it) }
+        // 使用独立于调用方生命周期的 cleanupScope，避免 AndroidLyricPusher.close()
+        // 紧接着 cancel scope 时把恢复任务一起取消，导致 XMSF 留在断网状态。
+        cleanupScope.launch {
+            networkMutex.withLock {
+                if (isCurrent(generation)) {
+                    restoreLocked()
+                }
+            }
+        }
     }
 
-    private fun ensureBlocked(): Boolean {
-        if (blocked) return true
-        val ok = runCatching { XmsfFirewall.block(context) }.getOrDefault(false)
+    private fun restoreAsync(expectedGeneration: Long) {
+        if (!blocked) return
+        scope.launch(Dispatchers.IO) {
+            networkMutex.withLock {
+                if (isCurrent(expectedGeneration)) {
+                    restoreLocked()
+                }
+            }
+        }
+    }
+
+    private fun isCurrent(generation: Long): Boolean =
+        synchronized(stateLock) { generation == dispatchGeneration }
+
+    private suspend fun blockLocked() {
+        val ok = withContext(NonCancellable) {
+            runCatching { XmsfFirewall.block(context) }
+                .onFailure { Log.w(TAG, "block XMSF networking failed", it) }
+                .getOrDefault(false)
+        }
         blocked = ok
-        return ok
+        blockedAtEpoch = if (ok) XmsfFirewall.cacheEpoch() else -1L
+        if (!ok) {
+            Log.w(TAG, "XMSF bypass unavailable; sending Focus notification directly")
+        }
     }
 
-    private fun scheduleRestore() {
-        restoreJob?.cancel()
-        restoreJob = scope.launch {
-            delay(blockDurationMs)
-            restoreNow()
+    private suspend fun restoreLocked() {
+        if (!blocked) return
+        blocked = false
+        blockedAtEpoch = -1L
+        withContext(NonCancellable) {
+            runCatching { XmsfFirewall.restore(context) }
+                .onFailure { Log.w(TAG, "restore XMSF networking failed", it) }
         }
     }
 
     private companion object {
         const val TAG = "XmsfIsolation"
+        val cleanupScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
+        )
     }
 }

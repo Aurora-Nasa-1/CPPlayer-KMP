@@ -51,15 +51,7 @@ class XiaomiSuperIslandLyricService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // Fulfil the FGS deadline before processing queued publish/stop commands.
-        // Static payloads can be lost when Android recreates the process.
-        runCatching {
-            ensureChannel(this)
-            promoteToForeground(pendingNotification ?: startupNotification())
-        }.onFailure {
-            Log.w(TAG, "Unable to initialize Super Island lyric foreground service", it)
-            stopSelfSafely()
-        }
+        ensureChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -67,26 +59,58 @@ class XiaomiSuperIslandLyricService : Service() {
             ACTION_PUBLISH -> {
                 val notification = pendingNotification
                 if (notification == null) {
+                    ensureForegroundBeforeStop()
                     stopSelfSafely()
                     return START_NOT_STICKY
                 }
-                runCatching {
-                    if (foregroundStarted) {
-                        notificationManager.notify(NOTIFICATION_ID, notification)
-                    } else {
-                        promoteToForeground(notification)
-                    }
-                }.onFailure {
-                    Log.w(TAG, "Unable to publish Super Island lyric notification", it)
-                    stopSelfSafely()
-                }
+                publishNotification(notification)
             }
 
-            ACTION_STOP -> stopSelfSafely()
+            ACTION_STOP -> {
+                ensureForegroundBeforeStop()
+                stopSelfSafely()
+            }
 
-            else -> stopSelfSafely()
+            else -> {
+                ensureForegroundBeforeStop()
+                stopSelfSafely()
+            }
         }
         return START_NOT_STICKY
+    }
+
+    private fun publishNotification(notification: Notification) {
+        if (!foregroundStarted) {
+            // Focus payload 本身就是合法的前台通知：直接用它 startForeground 并返回，
+            // 避免「onCreate 提前 startForeground + onStartCommand 立刻 notify」把同一条
+            // 焦点通知投递两次导致 HyperOS 重复展开或吞掉超级岛（对齐 Halcyon）。
+            val startedWithLyric = runCatching {
+                promoteToForeground(notification)
+                Log.d(TAG, "Super Island lyric foreground service started with Focus payload")
+            }.isSuccess
+            if (startedWithLyric) return
+
+            // 部分 ROM 若拒绝直接以 Focus 载荷启动前台服务，则回退到占位通知 + notify。
+            runCatching {
+                promoteToForeground(startupNotification())
+                Log.d(TAG, "Super Island lyric foreground service started with warm payload")
+            }.onFailure {
+                Log.w(TAG, "Unable to enter Super Island lyric foreground service", it)
+                stopSelfSafely()
+                return
+            }
+        }
+        runCatching {
+            notificationManager.notify(NOTIFICATION_ID, notification)
+        }.onFailure {
+            Log.w(TAG, "Unable to publish Super Island lyric notification", it)
+            stopSelfSafely()
+        }
+    }
+
+    private fun ensureForegroundBeforeStop() {
+        if (foregroundStarted) return
+        runCatching { promoteToForeground(startupNotification()) }
     }
 
     override fun onDestroy() {
@@ -157,6 +181,7 @@ class XiaomiSuperIslandLyricService : Service() {
                 name = CHANNEL_NAME,
                 description = CHANNEL_DESCRIPTION,
                 importance = NotificationManager.IMPORTANCE_HIGH,
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC,
             )
         }
 
@@ -187,7 +212,9 @@ class XiaomiSuperIslandLyricService : Service() {
                 running = false
                 ContextCompat.startForegroundService(context, intent)
             }
-            if (result.isFailure) {
+            if (result.isSuccess) {
+                running = true
+            } else {
                 result.exceptionOrNull()?.let {
                     Log.w(TAG, "Unable to start Super Island lyric foreground service", it)
                 }

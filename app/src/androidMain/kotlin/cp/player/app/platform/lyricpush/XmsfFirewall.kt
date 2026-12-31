@@ -1,192 +1,358 @@
 /*
- * 新增文件（非直接移植，**未复制任何 GPL-3.0 上游代码**）。
- * 实现依据：XIAOMI_SUPER_ISLAND_PORTING.md §5「XMSF 隔离是联网显示的关键」。
- * 移植指南提到 Capsulyric / InstallerX Revived 的 GPL-3.0 实现；本文件刻意**不移植**
- * 它们的代码，而是按指南描述的协议自行实现（wrapped binder + 反射读事务号），
- * 因此不引入 GPL 义务。见 THIRD_PARTY_LICENSES.md。
+ * Ported from Halcyon — Apache-2.0.
+ * Upstream reference: app/src/main/java/com/ella/music/player/ShizukuXmsfNetworkHelper.kt
+ * Changes:
+ *   - 保留 binder 缓存清理（Shizuku 重启 / 失败时自动失效，避免持有死 binder）；
+ *   - 增加 `SystemServiceHelper.getTransactionCode` + 手工 `Parcel` 作为最后兜底；
+ *   - 严守「不关闭共享 OEM_DENY_CHAIN」原则，restore 只把 XMSF UID 还原为 RULE_DEFAULT。
+ *   - 播放路径绝不主动弹 Shizuku 授权框（只检查 `ShizukuPermissions.isGranted()`）。
+ * See THIRD_PARTY_LICENSES.md.
  */
 package cp.player.app.platform.lyricpush
 
-import cp.player.core.lyricpush.*
-
 import android.content.Context
+import android.net.IConnectivityManager
+import android.os.IBinder
+import android.os.INetworkManagementService
 import android.os.Parcel
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 通过 Shizuku **临时切断 `com.xiaomi.xmsf` 的网络**。
+ * 通过 Shizuku 临时切断 / 恢复 `com.xiaomi.xmsf` 的网络。
  *
- * ### 为什么必须这么做
- * HyperOS 联网状态下不显示超级岛，通常不是 Focus payload 错了，而是 `com.xiaomi.xmsf`
- * 收到 Focus 通知后又去联网校验（移植指南 §0）。只发通知：联网被拦；断网才显示。
- * 因此在「发送通知」前后用 Shizuku 把 XMSF 的 UID 加进 OEM deny chain，发完再恢复。
+ * ### 为什么必须优先走 compileOnly boot-classpath 接口（而不是只靠反射 `TRANSACTION_*`）
+ * Android 16 / HyperOS 3 在反射侧省略了 `IConnectivityManager` 的隐藏方法与部分 `TRANSACTION_*`
+ * 常量；只用 `SystemServiceHelper.getTransactionCode` 会直接拿不到事务号而静默失败，
+ * 表现为「明明装了并授权了 Shizuku，联网状态下超级岛还是不显示」。
  *
- * ### 为什么不用 AIDL
- * `IConnectivityManager` 的 AIDL 有上百个方法，事务号按**声明顺序**分配 ——
- * 复制一份 AIDL 就必须与 ROM 的接口逐字对齐，任何版本差异都会静默调错方法。
- * 这里改用两条更稳的路：
- * 1. 用 [SystemServiceHelper.getTransactionCode] **反射读框架里的 `TRANSACTION_*` 常量**
- *    （它内部就是 `Class.forName(接口全名).getDeclaredField("TRANSACTION_" + 方法名)`），
- *    事务号永远与当前 ROM 一致；
- * 2. 用 [ShizukuBinderWrapper] 包住系统服务 binder 后手动 `transact`，
- *    这样事务以 **Shizuku（shell/root）身份**执行 —— 直接调 app 进程里的 proxy
- *    不会走 shell 权限（移植指南 §5.2）。
- *
- * 同时保留 `connectivity` 与 `network_management` 两条 typed 路径（移植指南 §5.2 的建议），
- * 命中哪条就记住哪条。
+ * 通过 `:hidden-api`（`compileOnly`，运行时不进 APK）直接调用 boot classpath 上的
+ * `IConnectivityManager.Stub.asInterface(ShizukuBinderWrapper(...))` 与
+ * `INetworkManagementService.Stub.asInterface(ShizukuBinderWrapper(...))`，
+ * 由系统自身的 `Stub$Proxy` 携带真实事务号发往 Shizuku，再依次回退到反射代理与手工 Parcel。
  */
 internal object XmsfFirewall {
 
     private const val TAG = "XmsfFirewall"
 
-    /** 要被隔离的包：**不是**自己，而是小米的 XMSF。 */
+    /** 要被隔离的包：小米系统框架（XMSF）。 */
     const val XMSF_PACKAGE = "com.xiaomi.xmsf"
 
     /** OEM deny chain：`OEM_DENY_3`。 */
     const val OEM_DENY_CHAIN = 9
-    const val RULE_DENY = 2
-    const val RULE_ALLOW = 1
     const val RULE_DEFAULT = 0
+    const val RULE_ALLOW = 1
+    const val RULE_DENY = 2
+
+    private const val MAX_RETRIES = 2
+    private const val RETRY_DELAY_MS = 500L
+
+    private data class ServiceBackend(
+        val serviceName: String,
+        val stubClassName: String,
+        val iface: String,
+        val setUidRule: String,
+        val setChainEnabled: String,
+        val label: String,
+    )
+
+    private val backends = listOf(
+        ServiceBackend(
+            serviceName = Context.CONNECTIVITY_SERVICE,
+            stubClassName = "android.net.IConnectivityManager\$Stub",
+            iface = "android.net.IConnectivityManager",
+            setUidRule = "setUidFirewallRule",
+            setChainEnabled = "setFirewallChainEnabled",
+            label = "ConnectivityManager",
+        ),
+        ServiceBackend(
+            serviceName = "network_management",
+            stubClassName = "android.os.INetworkManagementService\$Stub",
+            iface = "android.os.INetworkManagementService",
+            setUidRule = "setFirewallUidRule",
+            setChainEnabled = "setFirewallChainEnabled",
+            label = "NetworkManagementService",
+        ),
+    )
+
+    private val cacheLock = Any()
+    private val cacheEpochCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var cachedConnectivityManager: IConnectivityManager? = null
+    @Volatile
+    private var cachedNetworkManagementService: INetworkManagementService? = null
+    private val wrappedServices = ConcurrentHashMap<String, Any>()
+
+    /** Current binder cache epoch; increments whenever [resetCache] runs. */
+    fun cacheEpoch(): Long = cacheEpochCounter.get()
 
     /** XMSF 的 uid；取不到（未装 / 查询失败）返回 null。 */
     fun xmsfUid(context: Context): Int? = runCatching {
         context.packageManager.getPackageUid(XMSF_PACKAGE, 0)
     }.getOrNull()
 
+    /** 清空所有 wrapped binder 缓存（Shizuku 重启 / 断开 / 调用失败时调用）。 */
+    fun resetCache() {
+        synchronized(cacheLock) {
+            cachedConnectivityManager = null
+            cachedNetworkManagementService = null
+        }
+        wrappedServices.clear()
+        cacheEpochCounter.incrementAndGet()
+    }
+
+    /** 阻断 XMSF 联网（必须在 IO / 非主线程调用）。 */
+    suspend fun block(context: Context): Boolean = setXmsfNetworkingEnabled(context, enabled = false)
+
     /**
-     * 阻断 XMSF 联网。
+     * 恢复 XMSF 联网（必须在 IO / 非主线程调用）。
      *
-     * 顺序：先启用 deny chain，再把 XMSF 的 uid 规则设为 [RULE_DENY]。
-     *
-     * @return 规则是否**确实下发成功**（chain 启用失败只记日志 —— 该 chain 可能已被
-     *   系统或其它应用启用，此时 `setFirewallChainEnabled(…, true)` 本身就是幂等的）。
+     * ⚠️ **不要关闭整条 chain**：它可能被系统或其它应用共用，只还原 XMSF UID 规则为 [RULE_DEFAULT]。
      */
-    fun block(context: Context): Boolean {
-        val uid = xmsfUid(context) ?: run {
-            Log.w(TAG, "XMSF package not found; cannot block")
+    suspend fun restore(context: Context): Boolean = setXmsfNetworkingEnabled(context, enabled = true)
+
+    suspend fun setXmsfNetworkingEnabled(context: Context, enabled: Boolean): Boolean {
+        val appContext = context.applicationContext
+        val uid = xmsfUid(appContext) ?: run {
+            Log.w(TAG, "XMSF package not found; cannot ${if (enabled) "restore" else "block"}")
             return false
         }
-        val chainOk = XmsfFirewallTransport.setFirewallChainEnabled(OEM_DENY_CHAIN, true)
-        if (!chainOk) Log.w(TAG, "setFirewallChainEnabled($OEM_DENY_CHAIN, true) did not confirm")
-        val ruleOk = XmsfFirewallTransport.setUidFirewallRule(OEM_DENY_CHAIN, uid, RULE_DENY)
-        if (ruleOk) {
-            Log.d(TAG, "XMSF networking blocked for uid=$uid")
-        } else {
-            Log.w(TAG, "Failed to block XMSF networking for uid=$uid")
+        if (!ShizukuPermissions.isGranted()) {
+            Log.w(
+                TAG,
+                "Shizuku unavailable or not granted (binderAlive=${ShizukuPermissions.isBinderAlive()})",
+            )
+            return false
         }
-        return ruleOk
+
+        // 隐藏 API 豁免是进程级的，特权调用前确保已安装。
+        HiddenApiExemptions.install()
+
+        return withContext(Dispatchers.IO) {
+            var lastFailure: Throwable? = null
+            repeat(MAX_RETRIES) { attempt ->
+                try {
+                    val pathUsed = applyFirewallRule(uid, enabled)
+                    Log.d(
+                        TAG,
+                        "XMSF networking ${if (enabled) "restored" else "blocked"} for uid=$uid via $pathUsed",
+                    )
+                    return@withContext true
+                } catch (error: Throwable) {
+                    lastFailure = error
+                    resetCache()
+                    if (attempt + 1 < MAX_RETRIES) delay(RETRY_DELAY_MS)
+                }
+            }
+            Log.w(TAG, "No compatible XMSF firewall backend for uid=$uid", lastFailure)
+            false
+        }
     }
 
-    /**
-     * 恢复 XMSF 联网。
-     *
-     * ⚠️ **不要关闭整条 chain**（移植指南 §5.3）：它可能被系统或其它应用共用，
-     * 关闭会影响别人的规则。只把本应用的 uid 规则还原成 [RULE_DEFAULT]。
-     */
-    fun restore(context: Context): Boolean {
-        val uid = xmsfUid(context) ?: return false
-        val ok = XmsfFirewallTransport.setUidFirewallRule(OEM_DENY_CHAIN, uid, RULE_DEFAULT)
-        if (ok) {
-            Log.d(TAG, "XMSF networking restored for uid=$uid")
-        } else {
-            Log.w(TAG, "Failed to restore XMSF networking for uid=$uid")
+    private fun applyFirewallRule(uid: Int, enabled: Boolean): String {
+        val failures = mutableListOf<String>()
+        val modernRule = if (enabled) RULE_DEFAULT else RULE_DENY
+
+        // Tier 1: boot-classpath IConnectivityManager (works on Android 16 / HyperOS 3).
+        try {
+            val cm = connectivityManager()
+            if (!enabled) {
+                runCatching { cm.setFirewallChainEnabled(OEM_DENY_CHAIN, true) }
+                    .onFailure { Log.d(TAG, "Typed connectivity setFirewallChainEnabled failed: ${it.message}") }
+            }
+            cm.setUidFirewallRule(OEM_DENY_CHAIN, uid, modernRule)
+            return "typed-connectivity"
+        } catch (error: Throwable) {
+            failures += "typed-connectivity: ${error.javaClass.simpleName}: ${error.message}"
+            Log.w(TAG, "Typed connectivity firewall path failed; trying typed network_management", error)
         }
-        return ok
+
+        // Tier 2: boot-classpath INetworkManagementService.
+        try {
+            val nms = networkManagementService()
+            if (!enabled) {
+                runCatching { nms.setFirewallChainEnabled(OEM_DENY_CHAIN, true) }
+                    .onFailure { Log.d(TAG, "Typed nms setFirewallChainEnabled failed: ${it.message}") }
+            }
+            nms.setUidFirewallRule(OEM_DENY_CHAIN, uid, modernRule)
+            return "typed-nms"
+        } catch (error: Throwable) {
+            failures += "typed-nms: ${error.javaClass.simpleName}: ${error.message}"
+            Log.w(TAG, "Typed network_management firewall path failed; trying reflection", error)
+        }
+
+        // Tier 3: reflection on wrapped Stub proxies (modern + legacy signatures).
+        for (backend in backends) {
+            try {
+                applyFirewallRuleByReflection(getWrappedService(backend), uid, enabled)
+                return "reflect-${backend.serviceName}"
+            } catch (error: Throwable) {
+                failures += "reflect-${backend.serviceName}: ${error.javaClass.simpleName}: ${error.message}"
+            }
+        }
+
+        // Tier 4: manual Parcel with SystemServiceHelper.getTransactionCode fallback.
+        for (backend in backends) {
+            if (!enabled) {
+                runCatching {
+                    callTransaction(backend.serviceName, backend.iface, backend.setChainEnabled, listOf(OEM_DENY_CHAIN, true))
+                }
+            }
+            val ok = runCatching {
+                callTransaction(backend.serviceName, backend.iface, backend.setUidRule, listOf(OEM_DENY_CHAIN, uid, modernRule))
+            }.getOrDefault(false)
+            if (ok) return "parcel-${backend.serviceName}"
+            failures += "parcel-${backend.serviceName}: failed"
+        }
+
+        error("All firewall backends failed: ${failures.joinToString(" | ")}")
     }
-}
 
-/**
- * 底层事务发送。与 [XmsfFirewall] 分开是为了让「规则语义」与「怎么把调用送出去」两件事
- * 各自独立 —— 后者是唯一需要跟着 ROM 走的部分。
- */
-private object XmsfFirewallTransport {
+    private fun connectivityManager(): IConnectivityManager {
+        cachedConnectivityManager?.let { return it }
+        return synchronized(cacheLock) {
+            cachedConnectivityManager ?: run {
+                val originalBinder = SystemServiceHelper.getSystemService(Context.CONNECTIVITY_SERVICE)
+                    ?: error("connectivity binder is null")
+                val original = IConnectivityManager.Stub.asInterface(originalBinder)
+                    ?: error("ConnectivityManager unavailable")
+                val wrapped = IConnectivityManager.Stub.asInterface(ShizukuBinderWrapper(original.asBinder()))
+                    ?: error("ConnectivityManager wrapper unavailable")
+                cachedConnectivityManager = wrapped
+                wrapped
+            }
+        }
+    }
 
-    private const val TAG = "XmsfFirewall"
+    private fun networkManagementService(): INetworkManagementService {
+        cachedNetworkManagementService?.let { return it }
+        return synchronized(cacheLock) {
+            cachedNetworkManagementService ?: run {
+                val originalBinder = SystemServiceHelper.getSystemService("network_management")
+                    ?: error("network_management binder is null")
+                val original = INetworkManagementService.Stub.asInterface(originalBinder)
+                    ?: error("NetworkManagementService unavailable")
+                val wrapped = INetworkManagementService.Stub.asInterface(ShizukuBinderWrapper(original.asBinder()))
+                    ?: error("NetworkManagementService wrapper unavailable")
+                cachedNetworkManagementService = wrapped
+                wrapped
+            }
+        }
+    }
 
-    private data class Path(
-        /** `ServiceManager` 里的服务名。 */
-        val service: String,
-        /** 接口全限定名（= AIDL descriptor，也用于反射取 `TRANSACTION_*`）。 */
-        val iface: String,
-        /** 「按 uid 设规则」的方法名。 */
-        val setUidRule: String,
-        /** 「启停 chain」的方法名。 */
-        val setChainEnabled: String,
-    )
-
-    /**
-     * 两条 typed 路径。不同 HyperOS 版本方法名有差异，所以两条都留着；
-     * `connectivity` 为主（`IConnectivityManager`），`network_management` 为备。
-     */
-    private val paths = listOf(
-        Path(
-            service = "connectivity",
-            iface = "android.net.IConnectivityManager",
-            setUidRule = "setUidFirewallRule",
-            setChainEnabled = "setFirewallChainEnabled",
-        ),
-        Path(
-            service = "network_management",
-            iface = "android.os.INetworkManagementService",
-            setUidRule = "setFirewallUidRule",
-            setChainEnabled = "setFirewallChainEnabled",
-        ),
-    )
-
-    private val lock = Any()
-
-    /** 上次命中的路径下标；下一次先试它。 */
-    private var preferredIndex = 0
-
-    fun setUidFirewallRule(chain: Int, uid: Int, rule: Int): Boolean =
-        tryPaths { path -> call(path.service, path.iface, path.setUidRule, listOf(chain, uid, rule)) }
-
-    fun setFirewallChainEnabled(chain: Int, enabled: Boolean): Boolean =
-        tryPaths { path ->
-            call(path.service, path.iface, path.setChainEnabled, listOf(chain, enabled))
+    private fun applyFirewallRuleByReflection(service: Any, uid: Int, enabled: Boolean) {
+        val failures = mutableListOf<String>()
+        if (!enabled) {
+            runCatching { callMethod(service, listOf("setFirewallChainEnabled"), OEM_DENY_CHAIN, true) }
+                .onFailure { failures += "chain: ${it.message}" }
         }
 
-    private fun tryPaths(attempt: (Path) -> Boolean): Boolean {
-        val order = synchronized(lock) {
-            List(paths.size) { paths[(preferredIndex + it) % paths.size] }
+        val modernRule = if (enabled) RULE_DEFAULT else RULE_DENY
+        val modernAttempts = listOf<() -> Unit>(
+            { callMethod(service, listOf("setUidFirewallRule", "setFirewallUidRule"), OEM_DENY_CHAIN, uid, modernRule) },
+            { callMethod(service, listOf("setUidFirewallRules", "setFirewallUidRules"), OEM_DENY_CHAIN, intArrayOf(uid), intArrayOf(modernRule)) },
+        )
+        if (runAttempts(modernAttempts, failures)) return
+
+        if (!enabled) {
+            runCatching { callMethod(service, listOf("setFirewallEnabled"), true) }
+                .onFailure { failures += "legacy chain: ${it.message}" }
         }
-        for (path in order) {
-            if (attempt(path)) {
-                synchronized(lock) { preferredIndex = paths.indexOf(path) }
+        val legacyRule = if (enabled) RULE_ALLOW else RULE_DENY
+        val legacyAttempts = listOf<() -> Unit>(
+            { callMethod(service, listOf("setUidFirewallRule", "setFirewallUidRule"), uid, enabled) },
+            { callMethod(service, listOf("setUidFirewallRule", "setFirewallUidRule"), uid, legacyRule) },
+            { callMethod(service, listOf("setUidFirewallRules", "setFirewallUidRules"), intArrayOf(uid), intArrayOf(legacyRule)) },
+        )
+        if (runAttempts(legacyAttempts, failures)) return
+        error("No compatible firewall method on ${service.javaClass.name}: ${failures.joinToString(" | ")}")
+    }
+
+    private fun runAttempts(attempts: List<() -> Unit>, failures: MutableList<String>): Boolean {
+        for (attempt in attempts) {
+            try {
+                attempt()
                 return true
+            } catch (error: Throwable) {
+                failures += error.message ?: error.javaClass.name
             }
         }
         return false
     }
 
-    /**
-     * 把一次 AIDL 调用送出去。
-     *
-     * 因为绕过了生成的 Proxy，这里必须**手工复刻**事务格式：
-     * `writeInterfaceToken(descriptor)` → 依次写参数 → `transact` → `readException()`。
-     * 目前只用到 int / boolean（AIDL 里 boolean 就是 int 0/1）两种参数，够用；
-     * 出现新参数类型时这里要一起扩展。
-     */
-    private fun call(service: String, iface: String, method: String, args: List<Any>): Boolean {
-        if (!ShizukuPermissions.isGranted()) return false
-        // 隐藏 API 豁免是进程级的，且可能在进程重建后失效 —— 每次走特权调用前重装一次。
-        HiddenApiExemptions.install()
+    private fun getWrappedService(backend: ServiceBackend): Any =
+        wrappedServices[backend.serviceName] ?: synchronized(cacheLock) {
+            wrappedServices[backend.serviceName] ?: run {
+                val binder = SystemServiceHelper.getSystemService(backend.serviceName)
+                    ?: error("${backend.serviceName} binder is null")
+                val stub = Class.forName(backend.stubClassName)
+                val asInterface = stub.getMethod("asInterface", IBinder::class.java)
+                val original = asInterface.invoke(null, binder) ?: error("${backend.label} unavailable")
+                val originalBinder = original.javaClass.getMethod("asBinder").invoke(original) as? IBinder
+                    ?: error("${backend.label} binder unavailable")
+                val wrapped = asInterface.invoke(null, ShizukuBinderWrapper(originalBinder))
+                    ?: error("${backend.label} wrapper unavailable")
+                wrappedServices[backend.serviceName] = wrapped
+                wrapped
+            }
+        }
 
-        val binder = runCatching { SystemServiceHelper.getSystemService(service) }.getOrNull()
-        if (binder == null) {
-            Log.w(TAG, "system service '$service' unavailable")
-            return false
+    private fun callMethod(target: Any, names: List<String>, vararg args: Any) {
+        val methods = names.flatMap { name ->
+            target.javaClass.methods.filter { it.name == name && it.parameterCount == args.size }
         }
-        // `getTransactionCode` 被 Shizuku 标了 deprecated（推荐改用 AIDL 生成类），
-        // 但它正是我们**刻意**要的「按 ROM 反射读事务号」能力，且无替代 API。
+        if (methods.isEmpty()) error("Missing ${names.joinToString()}(${args.size})")
+        var lastFailure: Throwable? = null
+        for (method in methods) {
+            try {
+                invokeAdapted(target, method, args)
+                return
+            } catch (error: Throwable) {
+                lastFailure = error
+            }
+        }
+        throw lastFailure ?: NoSuchMethodException(names.joinToString())
+    }
+
+    private fun invokeAdapted(target: Any, method: Method, args: Array<out Any>) {
+        method.isAccessible = true
+        val adapted = Array(args.size) { index ->
+            val expected = method.parameterTypes[index]
+            val value = args[index]
+            when {
+                expected == Int::class.javaPrimitiveType -> when (value) {
+                    is Boolean -> if (value) 1 else 0
+                    is Number -> value.toInt()
+                    else -> error("Unsupported int argument")
+                }
+                expected == Boolean::class.javaPrimitiveType -> when (value) {
+                    is Boolean -> value
+                    is Number -> value.toInt() != 0
+                    else -> error("Unsupported boolean argument")
+                }
+                expected == IntArray::class.java && value is IntArray -> value
+                expected.isInstance(value) -> value
+                else -> error("Argument does not match ${expected.name}")
+            }
+        }
+        try {
+            method.invoke(target, *adapted)
+        } catch (error: InvocationTargetException) {
+            throw error.targetException ?: error
+        }
+    }
+
+    private fun callTransaction(service: String, iface: String, method: String, args: List<Any>): Boolean {
+        val binder = runCatching { SystemServiceHelper.getSystemService(service) }.getOrNull() ?: return false
         @Suppress("DEPRECATION")
-        val code = runCatching { SystemServiceHelper.getTransactionCode(iface, method) }.getOrNull()
-        if (code == null) {
-            Log.w(TAG, "transaction code for $iface.$method not found")
-            return false
-        }
+        val code = runCatching { SystemServiceHelper.getTransactionCode(iface, method) }.getOrNull() ?: return false
 
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
@@ -196,18 +362,14 @@ private object XmsfFirewallTransport {
                 when (arg) {
                     is Int -> data.writeInt(arg)
                     is Boolean -> data.writeInt(if (arg) 1 else 0)
-                    else -> {
-                        Log.w(TAG, "unsupported argument type ${arg::class.java}")
-                        return false
-                    }
+                    else -> return false
                 }
             }
             ShizukuBinderWrapper(binder).transact(code, data, reply, 0)
-            // 服务端会把异常写进 reply；不读就会把失败当成功。
             reply.readException()
             true
         } catch (t: Throwable) {
-            Log.w(TAG, "$service.$method failed: ${t::class.java.simpleName}: ${t.message}")
+            Log.d(TAG, "parcel $service.$method failed: ${t.javaClass.simpleName}: ${t.message}")
             false
         } finally {
             runCatching { data.recycle() }

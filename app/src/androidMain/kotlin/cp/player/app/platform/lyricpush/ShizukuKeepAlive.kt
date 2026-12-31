@@ -67,11 +67,13 @@ object ShizukuKeepAlive {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             Log.d(TAG, "Shizuku user service connected")
+            XmsfFirewall.resetCache()
             bindingController.onServiceConnected()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             Log.d(TAG, "Shizuku user service disconnected")
+            XmsfFirewall.resetCache()
             bindingController.onServiceDisconnected()
         }
     }
@@ -82,7 +84,10 @@ object ShizukuKeepAlive {
         override fun hasPermission(): Boolean = ShizukuPermissions.isGranted()
 
         override fun addBinderListener(listener: () -> Unit): Boolean {
-            val platformListener = Shizuku.OnBinderReceivedListener { listener() }
+            val platformListener = Shizuku.OnBinderReceivedListener {
+                XmsfFirewall.resetCache()
+                listener()
+            }
             binderReceivedListener = platformListener
             val added = ShizukuPermissions.addBinderReceivedListener(platformListener)
             if (!added) binderReceivedListener = null
