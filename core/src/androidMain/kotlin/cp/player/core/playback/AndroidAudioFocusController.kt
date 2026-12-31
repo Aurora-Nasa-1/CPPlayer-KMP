@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import cp.player.core.monitor.AppLog
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.defaultSettingsStorage
 
@@ -60,6 +61,11 @@ internal class AndroidAudioFocusController(
         Log.d(
             TAG,
             "onAudioFocusChange($focusChange, preset=${config.preset}, playing=$playing) -> $reaction",
+        )
+        AppLog.i(
+            AppLog.Category.AUDIO,
+            TAG,
+            "onAudioFocusChange($focusChange, preset=${config.preset}, playing=$playing) -> pause=${reaction.shouldPause}, resume=${reaction.shouldResume}, perm=${reaction.isPermanentLoss}",
         )
         if (reaction.volumeChanged) {
             dispatchOnMain { onDuckGainChanged(reaction.duckGain) }
@@ -120,8 +126,10 @@ internal class AndroidAudioFocusController(
         }
         if (!granted) {
             Log.w(TAG, "requestAudioFocus denied/failed: result=$res")
+            AppLog.w(AppLog.Category.AUDIO, TAG, "requestAudioFocus denied/failed: result=$res")
         } else {
             Log.i(TAG, "requestAudioFocus granted")
+            AppLog.i(AppLog.Category.AUDIO, TAG, "requestAudioFocus granted")
         }
         return granted
     }

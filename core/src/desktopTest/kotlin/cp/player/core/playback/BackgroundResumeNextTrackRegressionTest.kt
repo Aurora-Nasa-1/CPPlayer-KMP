@@ -329,5 +329,49 @@ class BackgroundResumeNextTrackRegressionTest {
             playBlock.contains("playbackEpoch.get() == resumeEpoch"),
             "RustEngine.resume() 失败回退重载必须校验 playbackEpoch",
         )
+
+        val pauseInternalBlock = source
+            .substringAfter("private fun pauseInternal(")
+            .substringBefore("internal fun onUsbAudioDisconnected(")
+        assertTrue(
+            pauseInternalBlock.contains("if (tearDown)") &&
+                pauseInternalBlock.contains("lastQueuedNext = null") &&
+                pauseInternalBlock.contains("queuedMediaIds.clear()") &&
+                pauseInternalBlock.contains("hasQueuedNext = false"),
+            "FlickPlatformPlayer.pauseInternal 在 tearDown 销毁引擎时必须清理旧队列快照，避免蓝牙/USB 重连后盲目回排过期 URL",
+        )
+    }
+
+    @Test
+    fun `Android Media3PlatformPlayer clears audio focus state on AUDIO_BECOMING_NOISY pause`() {
+        val source = readSource("src/androidMain/kotlin/cp/player/core/playback/PlatformPlayer.android.kt")
+        val block = source
+            .substringAfter("override fun onPlayWhenReadyChanged")
+            .substringBefore("override fun onIsPlayingChanged")
+        assertTrue(
+            block.contains("PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY") &&
+                block.contains("focusController.onUserPauseOrStop()"),
+            "ExoPlayer 因 AUDIO_BECOMING_NOISY 内部暂停时必须同步清理焦点状态机，避免重连恢复不再重新申请音频焦点",
+        )
+    }
+
+    @Test
+    fun `Android AudioOutputMonitor coalesces delayed Bluetooth broadcast refreshes`() {
+        val source = readSource("src/androidMain/kotlin/cp/player/core/playback/AudioOutputMonitor.android.kt")
+        val receiverBlock = source
+            .substringAfter("private val btReceiver")
+            .substringBefore("private val profileListener")
+        assertTrue(
+            receiverBlock.contains("removeCallbacks(delayedRefreshRunnable)") &&
+                receiverBlock.contains("postDelayed(delayedRefreshRunnable"),
+            "btReceiver 必须合并连续广播引发的延迟 refresh()，避免 A2DP 切歌抖动重复刷新",
+        )
+        val stopBlock = source
+            .substringAfter("override fun stop()")
+            .substringBefore("private fun bindA2dpProxyIfPermitted()")
+        assertTrue(
+            stopBlock.contains("removeCallbacks(delayedRefreshRunnable)"),
+            "stop() 必须移除挂起的延迟 refresh() 回调",
+        )
     }
 }

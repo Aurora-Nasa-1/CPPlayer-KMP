@@ -129,6 +129,8 @@ internal class AndroidAudioOutputMonitor(
             null
         }
 
+    private val delayedRefreshRunnable = Runnable { refresh() }
+
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val action = intent?.action ?: return
@@ -138,7 +140,8 @@ internal class AndroidAudioOutputMonitor(
                 action == BluetoothDevice.ACTION_ACL_DISCONNECTED ||
                 action == AudioManager.ACTION_AUDIO_BECOMING_NOISY
             ) {
-                mainHandler.postDelayed({ refresh() }, 180L)
+                mainHandler.removeCallbacks(delayedRefreshRunnable)
+                mainHandler.postDelayed(delayedRefreshRunnable, 180L)
             }
         }
     }
@@ -216,6 +219,7 @@ internal class AndroidAudioOutputMonitor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && deviceCallback != null) {
             runCatching { audioManager?.unregisterAudioDeviceCallback(deviceCallback) }
         }
+        mainHandler.removeCallbacks(delayedRefreshRunnable)
         runCatching { appContext.unregisterReceiver(btReceiver) }
         a2dpProxy?.let { proxy ->
             runCatching { bluetoothManager?.adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy) }

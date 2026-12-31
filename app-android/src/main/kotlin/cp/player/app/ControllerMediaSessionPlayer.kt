@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import cp.player.core.monitor.AppLog
 import cp.player.core.playback.PlaybackController
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.RepeatMode
@@ -362,6 +363,12 @@ internal class ControllerMediaSessionPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         val c = controllerProvider()
+        AppLog.i(
+            AppLog.Category.PLAYBACK,
+            "MediaSessionPlayer",
+            "handleSetPlayWhenReady($playWhenReady)",
+            "track=${c?.state?.value?.currentTrack?.id}, isPlaying=${c?.state?.value?.isPlaying}",
+        )
         if (c != null) {
             // 先记意图再发起：恢复是异步的，期间 getState 必须按意图报，见 pendingPlayWhenReady。
             markPendingPlayWhenReady(playWhenReady)

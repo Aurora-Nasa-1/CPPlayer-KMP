@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.MediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import cp.player.core.monitor.AppLog
 import cp.player.core.music.DrmPlaybackInfo
 import cp.player.core.util.PlatformContext
 import cp.player.core.util.androidContext
@@ -488,7 +489,13 @@ internal class Media3PlatformPlayer(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
             val nextMediaId = mediaItem?.mediaId ?: return
-            if (!queuedMediaIds.containsValue(nextMediaId)) return
+            val tracked = queuedMediaIds.containsValue(nextMediaId)
+            AppLog.i(
+                AppLog.Category.PLAYBACK,
+                "Media3PlatformPlayer",
+                "onMediaItemTransition(AUTO): next=$nextMediaId, tracked=$tracked, playWhenReady=${runCatching { player.playWhenReady }.getOrNull()}",
+            )
+            if (!tracked) return
 
             val previousMediaId = currentMediaId
             currentMediaId = nextMediaId
@@ -498,6 +505,35 @@ internal class Media3PlatformPlayer(
                 previousMediaId,
                 ++nativeTransitionSequence,
             )
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val reasonLabel = when (reason) {
+                Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USER_REQUEST"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIO_BECOMING_NOISY"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "REMOTE"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "END_OF_MEDIA_ITEM"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG -> "SUPPRESSED_TOO_LONG"
+                else -> "REASON_$reason"
+            }
+            AppLog.i(
+                AppLog.Category.PLAYBACK,
+                "Media3PlatformPlayer",
+                "onPlayWhenReadyChanged($playWhenReady, $reasonLabel)",
+                "playbackState=${runCatching { player.playbackState }.getOrNull()}, isPlaying=${runCatching { player.isPlaying }.getOrNull()}",
+            )
+            // ExoPlayer 开启了 setHandleAudioBecomingNoisy(true)，蓝牙/耳机断开时会在内部直接暂停，
+            // 绕过 Media3PlatformPlayer.pause()；必须同步清理焦点状态机并归还系统焦点，
+            // 否则 hasAudioFocus 仍残留为 true，重连恢复时将不再向系统重新申请焦点。
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                focusController.onUserPauseOrStop()
+                AppLog.i(
+                    AppLog.Category.AUDIO,
+                    "Media3PlatformPlayer",
+                    "Synced focus state after AUDIO_BECOMING_NOISY pause",
+                )
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

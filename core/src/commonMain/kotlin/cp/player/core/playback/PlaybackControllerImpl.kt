@@ -9,6 +9,7 @@ import cp.player.core.lyrics.KaraokeVocalEndService
 import cp.player.core.api.AmllTtmlClient
 import cp.player.core.api.LyricsSourceMode
 import cp.player.core.BackendResult
+import cp.player.core.monitor.AppLog
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
 import cp.player.core.playback.smartmix.SmartMixPlan
@@ -606,6 +607,12 @@ class PlaybackControllerImpl(
     }
 
     override fun pause() {
+        AppLog.i(
+            AppLog.Category.PLAYBACK,
+            "PlaybackController",
+            "pause() called",
+            "track=${queueManager.currentEntry?.mediaId}, engine=${platform.state.value}",
+        )
         mediaLoader.onUserPaused()
         platform.pause()
         fadeController.setUserVolume(fadeController.userVolume)

@@ -3,6 +3,7 @@ package cp.player.app
 import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.core.MusicBackend
+import cp.player.core.monitor.AppLog
 import cp.player.core.playback.AudioDeviceProfile
 import cp.player.core.playback.AudioDeviceProfileStore
 import cp.player.core.playback.AudioEffectConfig
@@ -295,6 +296,12 @@ internal class AppAudioOutputStore(
             is AudioOutputEvent.DeviceDisconnected -> {
                 if (event.device.isBluetooth && _activeDevice.value?.isBluetooth != true) {
                     if (_btPauseOnDisconnect.value && playback.state.value.isPlaying) {
+                        AppLog.i(
+                            AppLog.Category.AUDIO,
+                            "AppAudioOutputStore",
+                            "Pausing playback on Bluetooth DeviceDisconnected: ${event.device.name}",
+                            "active=${_activeDevice.value?.type}:${_activeDevice.value?.name}",
+                        )
                         runCatching { playback.pause() }
                     }
                     if (_btFallbackMute.value) {
@@ -306,6 +313,11 @@ internal class AppAudioOutputStore(
                 if (event.device.isBluetooth && _btAutoResume.value && !playback.state.value.isPlaying &&
                     playback.state.value.currentTrack != null
                 ) {
+                    AppLog.i(
+                        AppLog.Category.AUDIO,
+                        "AppAudioOutputStore",
+                        "Auto-resuming playback on Bluetooth DeviceConnected: ${event.device.name}",
+                    )
                     runCatching { playback.resume() }
                 }
             }
@@ -326,6 +338,11 @@ internal class AppAudioOutputStore(
         // 蓝牙断开回退到非蓝牙设备时保护
         if (previous?.isBluetooth == true && current?.isBluetooth != true) {
             if (_btPauseOnDisconnect.value && playback.state.value.isPlaying) {
+                AppLog.i(
+                    AppLog.Category.AUDIO,
+                    "AppAudioOutputStore",
+                    "Pausing playback on ActiveDeviceChanged: ${previous.type}:${previous.name} -> ${current?.type}:${current?.name}",
+                )
                 runCatching { playback.pause() }
             }
             if (_btFallbackMute.value) {

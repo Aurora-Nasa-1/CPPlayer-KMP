@@ -1448,6 +1448,12 @@ internal class FlickPlatformPlayer(
         val tearDown = releaseUsb || forceShutdownOnRouteChange
         if (tearDown) {
             needsReloadOnPlay = true
+            // 引擎即将 shutdown，Rust 侧已排队的下一首会被一并销毁；
+            // 必须清掉旧队列快照，防止蓝牙/USB 重连续播时 seekTracker 盲目回排断开前可能已过期的 URL。
+            queueEpoch.incrementAndGet()
+            lastQueuedNext = null
+            queuedMediaIds.clear()
+            hasQueuedNext = false
         }
         AppLog.usb(
             AppLog.Level.INFO,
