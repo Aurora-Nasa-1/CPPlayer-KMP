@@ -7,6 +7,7 @@ import cp.player.core.control.PushTrack
 import cp.player.core.control.StreamTarget
 import cp.player.core.control.createLocalServer
 import cp.player.core.control.resolveAdvertisedHost
+import cp.player.core.dlna.DlnaMediaItem
 import cp.player.core.integration.createIntegrationRoutes
 import cp.player.core.music.TrackSummary
 import kotlinx.coroutines.launch
@@ -169,4 +170,43 @@ private suspend fun MusicBackend.resolveStreamTarget(mediaId: String?): StreamTa
     if (songUrl.drm != null) return null
     if (songUrl.url.isBlank()) return null
     return StreamTarget(url = songUrl.url, headers = songUrl.headers.orEmpty())
+}
+
+/**
+ * 解析当前曲目为 DLNA 可投送媒体描述（含本地文件与在线流；拒绝 DRM 加密流）。
+ */
+internal suspend fun MusicBackend.performResolveDlnaMedia(track: TrackSummary): DlnaMediaItem? {
+    val level = playbackController.state.value.qualityLevel.ifBlank { "exhigh" }
+    val songUrl = (unifiedSource.getSongUrl(track.id, level) as? BackendResult.Success)?.data
+        ?: return null
+    if (songUrl.drm != null || songUrl.url.isBlank()) return null
+    val mime = guessDlnaMimeType(songUrl.codec, songUrl.url)
+    return DlnaMediaItem(
+        uri = songUrl.url,
+        title = track.name,
+        artist = track.artist,
+        album = track.album.orEmpty(),
+        coverUrl = track.coverUrl,
+        mimeType = mime,
+        durationMs = track.durationMs.coerceAtLeast(0L),
+        headers = songUrl.headers.orEmpty(),
+    )
+}
+
+private fun guessDlnaMimeType(codec: String?, url: String): String {
+    val normCodec = codec?.trim()?.lowercase().orEmpty()
+    val ext = url.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+    return when {
+        normCodec.contains("flac") || ext == "flac" -> "audio/flac"
+        normCodec.contains("wav") || normCodec.contains("pcm") || ext == "wav" -> "audio/wav"
+        normCodec.contains("ogg") || normCodec.contains("vorbis") || ext == "ogg" -> "audio/ogg"
+        normCodec.contains("opus") || ext == "opus" -> "audio/opus"
+        normCodec.contains("aac") || ext == "aac" -> "audio/aac"
+        normCodec.contains("alac") || normCodec.contains("m4a") || normCodec.contains("mp4") ||
+            ext == "m4a" || ext == "mp4" -> "audio/mp4"
+        normCodec.contains("wma") || ext == "wma" -> "audio/x-ms-wma"
+        normCodec.contains("ape") || ext == "ape" -> "audio/x-ape"
+        normCodec.contains("dsd") || ext == "dsf" || ext == "dff" -> "audio/x-dsf"
+        else -> "audio/mpeg"
+    }
 }

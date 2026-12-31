@@ -14,6 +14,7 @@ import cp.player.core.control.LocalServerConfigStore
 import cp.player.core.control.LocalServerStatus
 import cp.player.core.control.PushResult
 import cp.player.core.control.createExternalPusher
+import cp.player.core.dlna.DlnaMediaItem
 import cp.player.core.download.MediaDownloadManager
 import cp.player.core.download.MediaDownloadManagerImpl
 import cp.player.core.insights.AnnualAiCache
@@ -585,6 +586,16 @@ class MusicBackend private constructor(
                 playbackController.playQueue(mediaIds, startIndex)
             override suspend fun addToQueue(mediaId: String) = playbackController.addToQueue(mediaId)
             override suspend fun addNextToQueue(mediaId: String) = playbackController.addNextToQueue(mediaId)
+            override suspend fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+            override suspend fun setVolume(volume: Float) = playbackController.setVolume(volume)
+            override suspend fun setRepeatMode(mode: cp.player.core.playback.RepeatMode) =
+                playbackController.setRepeatMode(mode)
+            override suspend fun setShuffle(enabled: Boolean) {
+                if (playbackController.state.value.shuffleEnabled != enabled) {
+                    playbackController.toggleShuffle()
+                }
+            }
+            override suspend fun playAt(index: Int) = playbackController.playAt(index)
         }
 
     /**
@@ -674,6 +685,10 @@ class MusicBackend private constructor(
 
     /** 手动推送当前队列（`POST /api/v1/queue`），由接收端负责顺序播放。 */
     suspend fun pushQueue(): PushResult = performPushQueue()
+
+    /** 解析曲目为 DLNA 可投送媒体描述（不支持 DRM 加密流）。 */
+    suspend fun resolveDlnaMedia(track: cp.player.core.music.TrackSummary): DlnaMediaItem? =
+        performResolveDlnaMedia(track)
 
     /** 探测接收端是否在线（`GET /api/health`）。 */
     suspend fun probeReceiver(): PushResult =
