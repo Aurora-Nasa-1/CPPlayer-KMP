@@ -20,6 +20,9 @@ data class AiUsageBucket(
     val tokens: Long = 0L,
     /** 其中由接口返回精确 usage 的 token 数（其余为按字符数估算） */
     val exactTokens: Long = 0L,
+    val inputTokens: Long = 0L,
+    val cacheReadTokens: Long = 0L,
+    val outputTokens: Long = 0L,
 )
 
 /** 用量汇总快照（近 [AiUsageTracker.WINDOW_DAYS] 天，按功能标签聚合）。 */
@@ -56,12 +59,26 @@ class AiUsageTracker(private val storage: SettingsStorage) {
         fun estimateTokens(vararg texts: String?): Long =
             texts.sumOf { ((it?.length ?: 0) + 1) / 2 }.toLong()
 
-        /** 从 OpenAI（`usage.total_tokens`）或 Gemini（`usageMetadata.totalTokenCount`）响应里取精确 token 数。 */
+        /** 从 OpenAI（`usage.total_tokens`）、Anthropic（`usage.input_tokens + output_tokens`）或 Gemini（`usageMetadata.totalTokenCount`）响应里取精确 token 数。 */
         fun parseUsageTokens(body: String): Long? = runCatching {
             val root: JsonObject = json.parseToJsonElement(body).jsonObject
-            val openAi = root["usage"]?.jsonObject?.get("total_tokens")?.jsonPrimitive?.intOrNull
+            val usageObj = root["usage"]?.jsonObject ?: root["message"]?.jsonObject?.get("usage")?.jsonObject
+            val openAi = usageObj?.get("total_tokens")?.jsonPrimitive?.intOrNull
+            val anthropic = if (openAi == null && usageObj != null) {
+                val input = usageObj["input_tokens"]?.jsonPrimitive?.intOrNull
+                val output = usageObj["output_tokens"]?.jsonPrimitive?.intOrNull
+                val cacheRead = usageObj["cache_read_input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
+                val cacheCreate = usageObj["cache_creation_input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
+                if (input != null || output != null) {
+                    (input ?: 0) + (output ?: 0) + cacheRead + cacheCreate
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
             val gemini = root["usageMetadata"]?.jsonObject?.get("totalTokenCount")?.jsonPrimitive?.intOrNull
-            (openAi ?: gemini)?.toLong()
+            (openAi ?: anthropic ?: gemini)?.toLong()
         }.getOrNull()
     }
 

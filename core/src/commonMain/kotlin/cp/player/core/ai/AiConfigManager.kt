@@ -3,6 +3,7 @@ package cp.player.core.ai
 import cp.player.core.util.SecretCipher
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.createHttpClient
+import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.defaultSecretCipher
 import cp.player.core.util.defaultSettingsStorage
 import cp.player.core.util.readSecret
@@ -11,6 +12,8 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -28,6 +31,7 @@ class AiConfigManager(
 
         private const val KEY_ENABLED = "ai_enabled"
         private const val KEY_PROVIDER = "ai_provider"
+        private const val KEY_API_FORMAT = "ai_api_format"
         private const val KEY_BASE_URI = "ai_base_uri"
         private const val KEY_API_KEY = "ai_api_key"
         private const val KEY_MODEL = "ai_model"
@@ -60,6 +64,11 @@ class AiConfigManager(
         private const val KEY_ANNUAL_INSIGHTS_MODEL = "ai_annual_insights_model"
         private const val KEY_TOKEN_BUDGET = "ai_token_budget"
         private const val KEY_OPENAI_RESPONSES_API_ENABLED = "ai_openai_responses_api_enabled"
+        private const val KEY_MAX_CONTEXT_TOKENS = "ai_max_context_tokens"
+        private const val KEY_REASONING_EFFORT = "ai_reasoning_effort"
+        private const val KEY_CUSTOM_MODELS = "ai_custom_models"
+        private const val KEY_ACTIVE_PRESET_ID = "ai_active_preset_id"
+        private const val KEY_CUSTOM_PRESETS = "ai_custom_presets"
         private const val KEY_AI_SEARCH_MCP_ENABLED = "ai_search_mcp_enabled"
         private const val KEY_AI_SEARCH_MCP_SERVER_URL = "ai_search_mcp_server_url"
         private const val KEY_AI_SEARCH_MCP_AUTH_TOKEN = "ai_search_mcp_auth_token"
@@ -68,6 +77,17 @@ class AiConfigManager(
         private const val KEY_AI_ASSISTANT_DEFAULT_MODE = "ai_assistant_default_mode"
         private const val KEY_AI_ASSISTANT_MAX_STEPS = "ai_assistant_max_steps"
         private const val KEY_AI_ASSISTANT_PERMISSION_POLICY = "ai_assistant_permission_policy"
+        private const val KEY_AI_ASSISTANT_SKILLS_ENABLED = "ai_assistant_skills_enabled"
+        private const val KEY_AI_ASSISTANT_FILES_ENABLED = "ai_assistant_files_enabled"
+        private const val KEY_AI_ASSISTANT_SHELL_ENABLED = "ai_assistant_shell_enabled"
+        private const val KEY_AI_ASSISTANT_JS_ENABLED = "ai_assistant_js_enabled"
+        private const val KEY_AI_ASSISTANT_JS_TIMEOUT_SEC = "ai_assistant_js_timeout_sec"
+        private const val KEY_AI_ASSISTANT_WORKSPACE_ROOTS = "ai_assistant_workspace_roots"
+        private const val KEY_AI_ASSISTANT_NATIVE_TOOLS_ENABLED = "ai_assistant_native_tools_enabled"
+        private const val KEY_AI_ASSISTANT_PROMPT_TOOLS_ENABLED = "ai_assistant_prompt_tools_enabled"
+        private const val KEY_PROMPT_CACHING_ENABLED = "ai_prompt_caching_enabled"
+        private const val KEY_OPENAI_RESPONSES_CHAINING_ENABLED = "ai_openai_responses_chaining_enabled"
+        private const val KEY_MCP_SERVERS = "ai_mcp_servers"
 
         private val THINK_BLOCK_REGEX = Regex("(?is)<think>.*?</think>\\s*")
 
@@ -138,6 +158,40 @@ class AiConfigManager(
         val provider = runCatching {
             if (providerStr != null) AiProviderType.valueOf(providerStr) else AiProviderType.CUSTOM
         }.getOrDefault(AiProviderType.CUSTOM)
+        val apiFormatStr = storage.getString(KEY_API_FORMAT)
+        val apiFormat = runCatching {
+            if (apiFormatStr != null) AiApiFormat.valueOf(apiFormatStr) else AiApiFormat.AUTO
+        }.getOrDefault(AiApiFormat.AUTO)
+        val reasoningEffortStr = storage.getString(KEY_REASONING_EFFORT)
+        val reasoningEffort = runCatching {
+            if (reasoningEffortStr != null) AiReasoningEffort.valueOf(reasoningEffortStr) else AiReasoningEffort.AUTO
+        }.getOrDefault(AiReasoningEffort.AUTO)
+        val customModels = runCatching {
+            storage.getString(KEY_CUSTOM_MODELS)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { json.decodeFromString(ListSerializer(String.serializer()), it) }
+        }.getOrNull().orEmpty().map(String::trim).filter(String::isNotEmpty).distinct()
+        val customPresets = runCatching {
+            storage.getString(KEY_CUSTOM_PRESETS)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { json.decodeFromString(ListSerializer(AiProviderPreset.serializer()), it) }
+        }.getOrNull().orEmpty().map { preset ->
+            preset.copy(apiKey = cipher.readSecret(preset.apiKey))
+        }
+        val activePresetId = storage.getString(KEY_ACTIVE_PRESET_ID).orEmpty()
+            .takeIf { id -> customPresets.any { it.id == id } }.orEmpty()
+        val mcpServers = runCatching {
+            storage.getString(KEY_MCP_SERVERS)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { json.decodeFromString(ListSerializer(McpServerConfig.serializer()), it) }
+        }.getOrNull().orEmpty().map { s ->
+            s.copy(authToken = cipher.readSecret(s.authToken))
+        }
+        val workspaceRoots = runCatching {
+            storage.getString(KEY_AI_ASSISTANT_WORKSPACE_ROOTS)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { json.decodeFromString(ListSerializer(String.serializer()), it) }
+        }.getOrNull().orEmpty().map(String::trim).filter(String::isNotEmpty).distinct()
 
         fun getBool(key: String, def: Boolean): Boolean =
             storage.getString(key)?.toBooleanStrictOrNull() ?: def
@@ -145,6 +199,7 @@ class AiConfigManager(
         return AiConfig(
             enabled = getBool(KEY_ENABLED, true),
             provider = provider,
+            apiFormat = apiFormat,
             baseUri = storage.getString(KEY_BASE_URI) ?: provider.defaultBaseUri,
             apiKey = cipher.readSecret(storage.getString(KEY_API_KEY)),
             model = storage.getString(KEY_MODEL) ?: provider.defaultModel,
@@ -177,6 +232,11 @@ class AiConfigManager(
             annualInsightsModel = storage.getString(KEY_ANNUAL_INSIGHTS_MODEL).orEmpty(),
             tokenBudget = storage.getString(KEY_TOKEN_BUDGET)?.toLongOrNull() ?: 0L,
             openAiResponsesApiEnabled = getBool(KEY_OPENAI_RESPONSES_API_ENABLED, false),
+            maxContextTokens = (storage.getString(KEY_MAX_CONTEXT_TOKENS)?.toIntOrNull() ?: 0).coerceAtLeast(0),
+            reasoningEffort = reasoningEffort,
+            customModels = customModels,
+            activePresetId = activePresetId,
+            customPresets = customPresets,
             aiSearchMcpEnabled = getBool(KEY_AI_SEARCH_MCP_ENABLED, false),
             aiSearchMcpServerUrl = storage.getString(KEY_AI_SEARCH_MCP_SERVER_URL).orEmpty(),
             aiSearchMcpAuthToken = cipher.readSecret(storage.getString(KEY_AI_SEARCH_MCP_AUTH_TOKEN)),
@@ -185,15 +245,57 @@ class AiConfigManager(
             aiAssistantDefaultMode = storage.getString(KEY_AI_ASSISTANT_DEFAULT_MODE) ?: "AUTO",
             aiAssistantMaxSteps = (storage.getString(KEY_AI_ASSISTANT_MAX_STEPS)?.toIntOrNull() ?: 12).coerceIn(2, 30),
             aiAssistantPermissionPolicy = storage.getString(KEY_AI_ASSISTANT_PERMISSION_POLICY) ?: "ASK_MUTATIONS",
+            mcpServers = mcpServers,
+            aiAssistantSkillsEnabled = getBool(KEY_AI_ASSISTANT_SKILLS_ENABLED, true),
+            aiAssistantFilesEnabled = getBool(KEY_AI_ASSISTANT_FILES_ENABLED, true),
+            aiAssistantShellEnabled = getBool(KEY_AI_ASSISTANT_SHELL_ENABLED, true),
+            aiAssistantJsEnabled = getBool(KEY_AI_ASSISTANT_JS_ENABLED, true),
+            aiAssistantJsTimeoutSec = (storage.getString(KEY_AI_ASSISTANT_JS_TIMEOUT_SEC)?.toIntOrNull() ?: 5).coerceIn(1, 15),
+            aiAssistantWorkspaceRoots = workspaceRoots,
+            aiAssistantNativeToolsEnabled = getBool(KEY_AI_ASSISTANT_NATIVE_TOOLS_ENABLED, true),
+            aiAssistantPromptToolsEnabled = getBool(KEY_AI_ASSISTANT_PROMPT_TOOLS_ENABLED, true),
+            promptCachingEnabled = getBool(KEY_PROMPT_CACHING_ENABLED, true),
+            openAiResponsesChainingEnabled = getBool(KEY_OPENAI_RESPONSES_CHAINING_ENABLED, false),
         )
     }
 
     /**
-     * 更新全局配置并持久化保存。
+     * 更新全局配置并持久化保存（若当前激活了自定义预设，自动同步其参数）。
      */
     fun updateConfig(config: AiConfig) {
+        val syncedPresets = if (config.activePresetId.isNotBlank() && config.customPresets.any { it.id == config.activePresetId }) {
+            config.customPresets.map { preset ->
+                if (preset.id == config.activePresetId) {
+                    preset.copy(
+                        provider = config.provider,
+                        apiFormat = config.apiFormat,
+                        baseUri = config.baseUri,
+                        apiKey = config.apiKey,
+                        model = config.model,
+                        models = config.customModels,
+                        useResponsesApi = config.openAiResponsesApiEnabled,
+                        maxContextTokens = config.maxContextTokens.coerceAtLeast(0),
+                        reasoningEffort = config.reasoningEffort,
+                    )
+                } else {
+                    preset
+                }
+            }
+        } else {
+            config.customPresets
+        }
+        val normalizedConfig = config.copy(
+            maxContextTokens = config.maxContextTokens.coerceAtLeast(0),
+            customModels = config.customModels.map(String::trim).filter(String::isNotEmpty).distinct(),
+            customPresets = syncedPresets,
+        )
+        persistConfig(normalizedConfig)
+    }
+
+    private fun persistConfig(config: AiConfig) {
         storage.putString(KEY_ENABLED, config.enabled.toString())
         storage.putString(KEY_PROVIDER, config.provider.name)
+        storage.putString(KEY_API_FORMAT, config.apiFormat.name)
         storage.putString(KEY_BASE_URI, config.baseUri)
         storage.putString(KEY_API_KEY, cipher.sealSecret(config.apiKey))
         storage.putString(KEY_MODEL, config.model)
@@ -226,6 +328,18 @@ class AiConfigManager(
         storage.putString(KEY_ANNUAL_INSIGHTS_MODEL, config.annualInsightsModel)
         storage.putString(KEY_TOKEN_BUDGET, config.tokenBudget.toString())
         storage.putString(KEY_OPENAI_RESPONSES_API_ENABLED, config.openAiResponsesApiEnabled.toString())
+        storage.putString(KEY_MAX_CONTEXT_TOKENS, config.maxContextTokens.coerceAtLeast(0).toString())
+        storage.putString(KEY_REASONING_EFFORT, config.reasoningEffort.name)
+        storage.putString(
+            KEY_CUSTOM_MODELS,
+            json.encodeToString(ListSerializer(String.serializer()), config.customModels),
+        )
+        storage.putString(KEY_ACTIVE_PRESET_ID, config.activePresetId)
+        val sealedPresets = config.customPresets.map { it.copy(apiKey = cipher.sealSecret(it.apiKey)) }
+        storage.putString(
+            KEY_CUSTOM_PRESETS,
+            json.encodeToString(ListSerializer(AiProviderPreset.serializer()), sealedPresets),
+        )
         storage.putString(KEY_AI_SEARCH_MCP_ENABLED, config.aiSearchMcpEnabled.toString())
         storage.putString(KEY_AI_SEARCH_MCP_SERVER_URL, config.aiSearchMcpServerUrl.trim())
         storage.putString(KEY_AI_SEARCH_MCP_AUTH_TOKEN, cipher.sealSecret(config.aiSearchMcpAuthToken))
@@ -234,6 +348,18 @@ class AiConfigManager(
         storage.putString(KEY_AI_ASSISTANT_DEFAULT_MODE, config.aiAssistantDefaultMode)
         storage.putString(KEY_AI_ASSISTANT_MAX_STEPS, config.aiAssistantMaxSteps.coerceIn(2, 30).toString())
         storage.putString(KEY_AI_ASSISTANT_PERMISSION_POLICY, config.aiAssistantPermissionPolicy)
+        val sealedMcp = config.mcpServers.map { it.copy(authToken = cipher.sealSecret(it.authToken)) }
+        storage.putString(KEY_MCP_SERVERS, json.encodeToString(ListSerializer(McpServerConfig.serializer()), sealedMcp))
+        storage.putString(KEY_AI_ASSISTANT_SKILLS_ENABLED, config.aiAssistantSkillsEnabled.toString())
+        storage.putString(KEY_AI_ASSISTANT_FILES_ENABLED, config.aiAssistantFilesEnabled.toString())
+        storage.putString(KEY_AI_ASSISTANT_SHELL_ENABLED, config.aiAssistantShellEnabled.toString())
+        storage.putString(KEY_AI_ASSISTANT_JS_ENABLED, config.aiAssistantJsEnabled.toString())
+        storage.putString(KEY_AI_ASSISTANT_JS_TIMEOUT_SEC, config.aiAssistantJsTimeoutSec.coerceIn(1, 15).toString())
+        storage.putString(KEY_AI_ASSISTANT_WORKSPACE_ROOTS, json.encodeToString(ListSerializer(String.serializer()), config.aiAssistantWorkspaceRoots))
+        storage.putString(KEY_AI_ASSISTANT_NATIVE_TOOLS_ENABLED, config.aiAssistantNativeToolsEnabled.toString())
+        storage.putString(KEY_AI_ASSISTANT_PROMPT_TOOLS_ENABLED, config.aiAssistantPromptToolsEnabled.toString())
+        storage.putString(KEY_PROMPT_CACHING_ENABLED, config.promptCachingEnabled.toString())
+        storage.putString(KEY_OPENAI_RESPONSES_CHAINING_ENABLED, config.openAiResponsesChainingEnabled.toString())
         AiDebugLog.consoleLoggingEnabled = config.debugLogging
         _configFlow.value = config
     }
@@ -250,10 +376,130 @@ class AiConfigManager(
         val current = _configFlow.value
         val updated = current.copy(
             provider = provider,
+            apiFormat = AiApiFormat.AUTO,
             baseUri = provider.defaultBaseUri,
             model = provider.defaultModel,
+            customModels = emptyList(),
+            activePresetId = "",
         )
         updateConfig(updated)
+    }
+
+    /** 保存或更新自定义供应商预设，并可选立即切换激活。 */
+    fun saveCustomPreset(preset: AiProviderPreset, activate: Boolean = true) {
+        val current = _configFlow.value
+        val cleaned = preset.copy(
+            name = preset.name.trim().ifBlank { preset.provider.displayName },
+            baseUri = preset.baseUri.trim(),
+            apiKey = preset.apiKey.trim(),
+            model = preset.model.trim().ifBlank { preset.provider.defaultModel },
+            models = preset.models.map(String::trim).filter(String::isNotEmpty).distinct(),
+            maxContextTokens = preset.maxContextTokens.coerceAtLeast(0),
+        )
+        val exists = current.customPresets.any { it.id == cleaned.id }
+        val nextList = if (exists) {
+            current.customPresets.map { if (it.id == cleaned.id) cleaned else it }
+        } else {
+            current.customPresets + cleaned
+        }
+        val nextConfig = if (activate || current.activePresetId == cleaned.id) {
+            current.copy(
+                provider = cleaned.provider,
+                apiFormat = cleaned.apiFormat,
+                baseUri = cleaned.baseUri,
+                apiKey = cleaned.apiKey,
+                model = cleaned.model,
+                customModels = cleaned.models,
+                openAiResponsesApiEnabled = cleaned.useResponsesApi,
+                maxContextTokens = cleaned.maxContextTokens,
+                reasoningEffort = cleaned.reasoningEffort,
+                activePresetId = cleaned.id,
+                customPresets = nextList,
+            )
+        } else {
+            current.copy(customPresets = nextList)
+        }
+        persistConfig(nextConfig)
+    }
+
+    /** 基于当前生效配置创建并激活一个新自定义预设。 */
+    fun createPresetFromCurrent(name: String): AiProviderPreset {
+        val cur = _configFlow.value
+        val preset = AiProviderPreset(
+            id = "preset_${currentTimeMillis()}",
+            name = name.trim().ifBlank { "${cur.provider.displayName} 预设" },
+            provider = cur.provider,
+            apiFormat = cur.apiFormat,
+            baseUri = cur.baseUri.trim(),
+            apiKey = cur.apiKey.trim(),
+            model = cur.model.trim(),
+            models = cur.customModels.ifEmpty { listOfNotNull(cur.model.trim().ifEmpty { null }) },
+            useResponsesApi = cur.openAiResponsesApiEnabled,
+            maxContextTokens = cur.maxContextTokens,
+            reasoningEffort = cur.reasoningEffort,
+        )
+        saveCustomPreset(preset, activate = true)
+        return preset
+    }
+
+    /** 切换至指定的自定义预设。 */
+    fun selectCustomPreset(presetId: String): Boolean {
+        val current = _configFlow.value
+        val target = current.customPresets.firstOrNull { it.id == presetId } ?: return false
+        persistConfig(
+            current.copy(
+                provider = target.provider,
+                apiFormat = target.apiFormat,
+                baseUri = target.baseUri,
+                apiKey = target.apiKey,
+                model = target.model,
+                customModels = target.models,
+                openAiResponsesApiEnabled = target.useResponsesApi,
+                maxContextTokens = target.maxContextTokens,
+                reasoningEffort = target.reasoningEffort,
+                activePresetId = target.id,
+            ),
+        )
+        return true
+    }
+
+    /** 删除指定自定义预设。 */
+    fun deleteCustomPreset(presetId: String) {
+        val current = _configFlow.value
+        val nextList = current.customPresets.filterNot { it.id == presetId }
+        val nextActive = if (current.activePresetId == presetId) "" else current.activePresetId
+        persistConfig(current.copy(customPresets = nextList, activePresetId = nextActive))
+    }
+
+    /** 批量手动添加模型 ID（支持逗号、分号、换行分隔）。 */
+    fun addCustomModels(rawInput: String): List<String> {
+        val parsed = rawInput.split(Regex("[,;\\n\\r]+"))
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+        if (parsed.isEmpty()) return emptyList()
+        val current = _configFlow.value
+        val merged = (current.customModels + parsed).distinct()
+        val added = parsed.filterNot { it in current.customModels }
+        updateConfig(
+            current.copy(
+                customModels = merged,
+                model = current.model.ifBlank { parsed.first() },
+            ),
+        )
+        return added
+    }
+
+    /** 移除某个自定义/已保存的模型 ID。 */
+    fun removeCustomModel(modelId: String) {
+        val current = _configFlow.value
+        val next = current.customModels.filterNot { it == modelId }
+        updateConfig(current.copy(customModels = next))
+    }
+
+    /** 快捷设置推理强度（供 AI 助手输入栏与设置页复用）。 */
+    fun setReasoningEffort(effort: AiReasoningEffort) {
+        updateConfig(currentConfig.copy(reasoningEffort = effort))
     }
 
     /**
@@ -310,11 +556,18 @@ class AiConfigManager(
         )
     }
 
+    /** 多 MCP Server 聚合客户端池（默认 Pure-Lazy，按需拉取工具清单）。 */
+    val mcpPool: McpClientPool by lazy { McpClientPool(httpClientProvider = { httpClient }) }
+
     /** 基于当前配置创建用于进阶 AI 搜索的 Streamable HTTP MCP 客户端（未启用或地址无效返回 null）。 */
     fun createAiSearchMcpClient(config: AiConfig = currentConfig): McpHttpClient? {
-        if (!config.hasAiSearchMcpConfig()) return null
+        val searchServer = config.effectiveMcpServers(McpServerScope.AI_SEARCH).firstOrNull()
+        if (searchServer != null) return mcpPool.getOrCreateClient(searchServer)
+        if (!config.aiSearchMcpEnabled) return null
+        val url = config.aiSearchMcpServerUrl.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return null
         return McpHttpClient(
-            serverUrl = config.aiSearchMcpServerUrl.trim(),
+            serverUrl = url,
             authToken = config.aiSearchMcpAuthToken.trim(),
             httpClient = httpClient,
         )
@@ -416,8 +669,9 @@ class AiConfigManager(
         timeoutMs: Long = 20_000L,
         debugFeature: String? = null,
         config: AiConfig = currentConfig,
+        previousResponseId: String? = null,
     ): Result<AiAgentTurnResponse> = performRequestAgentTurn(
-        systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config,
+        systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config, previousResponseId,
     )
 
     /**
@@ -432,9 +686,10 @@ class AiConfigManager(
         timeoutMs: Long = 60_000L,
         debugFeature: String? = null,
         config: AiConfig = currentConfig,
+        previousResponseId: String? = null,
         onEvent: (AiAgentStreamEvent) -> Unit = {},
     ): Result<AiAgentTurnResponse> = performStreamAgentTurn(
-        systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config, onEvent,
+        systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config, onEvent, previousResponseId,
     )
 
     /**
@@ -523,6 +778,18 @@ class AiConfigManager(
 
     internal fun isNativeGeminiEndpoint(provider: AiProviderType, normalizedBaseUri: String): Boolean =
         isNativeGeminiUrl(provider, normalizedBaseUri)
+
+    internal fun isNativeClaudeEndpoint(config: AiConfig): Boolean = config.isClaudeNative()
+
+    internal fun isNativeClaudeEndpoint(
+        provider: AiProviderType,
+        normalizedBaseUri: String,
+        apiFormat: AiApiFormat = AiApiFormat.AUTO,
+    ): Boolean = when (apiFormat) {
+        AiApiFormat.AUTO -> inferApiFormat(provider, normalizedBaseUri) == AiApiFormat.ANTHROPIC
+        AiApiFormat.ANTHROPIC -> true
+        else -> false
+    }
 
     internal fun buildOpenAiMultimodalAudioPayload(
         model: String,

@@ -111,6 +111,9 @@ suspend fun <T> aiRetry(maxAttempts: Int = 3, block: suspend () -> T): T {
 
 private const val MAX_BACKOFF_MS = 15_000L
 
+/** Anthropic Claude Messages API 默认版本号。 */
+const val ANTHROPIC_API_VERSION = "2023-06-01"
+
 /**
  * 统一注入鉴权：Gemini 原生走 `x-goog-api-key` 请求头（避免 Key 出现在 URL/日志里），
  * 其余走 `Authorization: Bearer`。Key 为空则不加。
@@ -119,6 +122,66 @@ fun HttpRequestBuilder.aiAuth(apiKey: String, gemini: Boolean = false) {
     val key = apiKey.trim()
     if (key.isEmpty()) return
     if (gemini) header("x-goog-api-key", key) else header("Authorization", "Bearer $key")
+}
+
+/**
+ * 为 Anthropic Claude 原生 Messages API 注入请求头（`x-api-key` + `anthropic-version` + 可选 beta 特性）。
+ */
+fun HttpRequestBuilder.aiAnthropicAuth(
+    apiKey: String,
+    version: String = ANTHROPIC_API_VERSION,
+    betaFeatures: List<String> = emptyList(),
+) {
+    val key = apiKey.trim()
+    if (key.isNotEmpty()) {
+        header("x-api-key", key)
+    }
+    header("anthropic-version", version)
+    if (betaFeatures.isNotEmpty()) {
+        header("anthropic-beta", betaFeatures.joinToString(","))
+    }
+}
+
+/** 根据供应商与 Base URI 推断默认协议格式。 */
+fun inferApiFormat(provider: AiProviderType, normalizedBaseUri: String): AiApiFormat {
+    val clean = normalizedBaseUri.trim().trimEnd('/').lowercase()
+    if (provider == AiProviderType.CLAUDE) return AiApiFormat.ANTHROPIC
+    if (clean.contains("api.anthropic.com") || clean.endsWith("/anthropic") || clean.contains("/anthropic/")) {
+        return AiApiFormat.ANTHROPIC
+    }
+    if (!clean.endsWith("/openai") && (provider == AiProviderType.GEMINI || clean.contains("generativelanguage.googleapis.com"))) {
+        return AiApiFormat.GEMINI_NATIVE
+    }
+    return AiApiFormat.OPENAI
+}
+
+/** 规范化 Anthropic Messages API 的基础路径（去除末尾 `/messages` 与多余斜杠）。 */
+fun anthropicBaseRoot(baseUri: String): String {
+    var clean = baseUri.trim().trimEnd('/')
+    if (clean.endsWith("/messages", ignoreCase = true)) {
+        clean = clean.dropLast("/messages".length).trimEnd('/')
+    }
+    return clean
+}
+
+/** 由用户填写的 Base URI 生成 Anthropic `POST .../v1/messages` 地址（兼容带或不带 `/v1`）。 */
+fun anthropicMessagesUrl(baseUri: String): String {
+    val root = anthropicBaseRoot(baseUri)
+    return if (root.endsWith("/v1", ignoreCase = true)) {
+        "$root/messages"
+    } else {
+        "$root/v1/messages"
+    }
+}
+
+/** 由用户填写的 Base URI 生成 Anthropic `GET .../v1/models` 地址（兼容带或不带 `/v1`）。 */
+fun anthropicModelsUrl(baseUri: String): String {
+    val root = anthropicBaseRoot(baseUri)
+    return if (root.endsWith("/v1", ignoreCase = true)) {
+        "$root/models"
+    } else {
+        "$root/v1/models"
+    }
 }
 
 private val SECRET_PATTERNS = listOf(

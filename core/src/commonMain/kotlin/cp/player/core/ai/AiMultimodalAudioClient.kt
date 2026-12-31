@@ -29,6 +29,9 @@ internal suspend fun AiConfigManager.sendMultimodalAudioRequest(
     config: AiConfig,
 ): Result<String> = runCatching {
     require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
+    require(!config.isClaudeNative()) {
+        "Claude (Anthropic Messages) 端点暂不支持直接输入音频，请在逐字歌词对齐中使用支持音频的模型（如 Gemini 或 GPT-4o Audio）"
+    }
     require(audioByteCount > 0L) { "音频数据为空" }
     guardBudget(config)
     val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
@@ -38,7 +41,7 @@ internal suspend fun AiConfigManager.sendMultimodalAudioRequest(
     val base = config.normalizedBaseUri()
     val sentinel = findUniqueSentinel(prompt, systemPrompt)
 
-    if (isNativeGeminiEndpoint(config.provider, base)) {
+    if (config.isGeminiNative()) {
         val url = "$base/models/$effectiveModel:generateContent"
         val template = buildGeminiNativeAudioPayloadJson(
             prompt = prompt,

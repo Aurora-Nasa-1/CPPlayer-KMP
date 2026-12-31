@@ -340,4 +340,206 @@ class AiConfigManagerTest {
         assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.ANNUAL_INSIGHTS))
         assertEquals(AiFeatureStatus.DISABLED_BY_FEATURE, reloaded.currentConfig.featureStatus(AiFeatureId.ANNUAL_INSIGHTS))
     }
+
+    @Test
+    fun testClaudeProviderUrlNormalizationAndApiFormatPersistence() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        manager.selectProviderPreset(AiProviderType.CLAUDE)
+        assertEquals(AiProviderType.CLAUDE, manager.currentConfig.provider)
+        assertEquals(AiApiFormat.AUTO, manager.currentConfig.apiFormat)
+        assertEquals(AiApiFormat.ANTHROPIC, manager.currentConfig.effectiveApiFormat())
+        assertTrue(manager.currentConfig.isClaudeNative())
+        assertFalse(manager.currentConfig.isGeminiNative())
+
+        // Anthropic URL 归一化：兼容有无 /v1、/anthropic 与 /v1/messages
+        assertEquals("https://api.anthropic.com/v1/messages", anthropicMessagesUrl("https://api.anthropic.com"))
+        assertEquals("https://api.anthropic.com/v1/messages", anthropicMessagesUrl("https://api.anthropic.com/v1"))
+        assertEquals("https://api.anthropic.com/v1/messages", anthropicMessagesUrl("https://api.anthropic.com/v1/messages"))
+        assertEquals("https://relay.example.com/anthropic/v1/messages", anthropicMessagesUrl("https://relay.example.com/anthropic"))
+        assertEquals("https://relay.example.com/anthropic/v1/models", anthropicModelsUrl("https://relay.example.com/anthropic/v1"))
+
+        // 自定义端点手动切换为 Anthropic Messages 协议并验证持久化
+        manager.selectProviderPreset(AiProviderType.CUSTOM)
+        manager.updateConfig(
+            manager.currentConfig.copy(
+                baseUri = "https://my-proxy.example.com",
+                apiFormat = AiApiFormat.ANTHROPIC,
+            ),
+        )
+        assertTrue(manager.currentConfig.isClaudeNative())
+
+        val reloaded = AiConfigManager(storage = storage)
+        assertEquals(AiApiFormat.ANTHROPIC, reloaded.currentConfig.apiFormat)
+        assertTrue(reloaded.currentConfig.isClaudeNative())
+
+        // URL 自动识别 Claude 中转
+        assertEquals(
+            AiApiFormat.ANTHROPIC,
+            inferApiFormat(AiProviderType.CUSTOM, "https://relay.example.com/anthropic/v1"),
+        )
+        assertEquals(
+            AiApiFormat.ANTHROPIC,
+            inferApiFormat(AiProviderType.CUSTOM, "https://api.anthropic.com"),
+        )
+    }
+
+    @Test
+    fun testAnthropicPayloadBuilderParserAndUsage() {
+        val tool = AiToolSpec(
+            name = "search_tracks",
+            description = "搜索曲目",
+            parameters = buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {})
+            },
+        )
+        val payload = AiAgentProtocol.buildAnthropicMessagesPayload(
+            model = "claude-sonnet-4-5",
+            systemPrompt = "你是一个音乐助手",
+            messages = listOf(
+                AiAgentMessage.User("帮我找歌"),
+                AiAgentMessage.Assistant(
+                    text = "我来搜索",
+                    toolCalls = listOf(AiToolCall(id = "toolu_1", name = "search_tracks", argumentsJson = """{"q":"周杰伦"}""")),
+                ),
+                AiAgentMessage.Tool(
+                    listOf(AiToolResult(callId = "toolu_1", name = "search_tracks", content = """{"hits":1}""")),
+                ),
+                AiAgentMessage.User("只要纯音乐"),
+            ),
+            tools = listOf(tool),
+            temperature = 0.5f,
+            maxTokens = 2048,
+        )
+        assertEquals("claude-sonnet-4-5", payload["model"].toString().trim('"'))
+        assertEquals("2048", payload["max_tokens"].toString())
+        assertTrue(payload.containsKey("system"))
+        assertTrue(payload.toString().contains("\"input_schema\""))
+        assertTrue(payload.toString().contains("\"tool_use\""))
+        assertTrue(payload.toString().contains("\"tool_result\""))
+        // 连续的 tool_result + user 应被合并为同一条 user 消息以满足 Anthropic 交替角色要求
+        val msgs = payload["messages"] as kotlinx.serialization.json.JsonArray
+        assertEquals(3, msgs.size)
+
+        val responseJson = """
+            {
+              "id": "msg_01",
+              "content": [
+                {"type": "thinking", "thinking": "先查曲库"},
+                {"type": "text", "text": "正在查询…"},
+                {"type": "tool_use", "id": "toolu_2", "name": "search_tracks", "input": {"q": "夜曲"}}
+              ],
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 45,
+                "cache_read_input_tokens": 30
+              }
+            }
+        """.trimIndent()
+        val parsed = AiAgentProtocol.parseAnthropicMessagesOutput(responseJson)
+        assertEquals(AiAgentTurnProtocol.ANTHROPIC_MESSAGES, parsed.protocol)
+        assertEquals("正在查询…", parsed.text)
+        assertEquals("先查曲库", parsed.reasoningText)
+        assertEquals(1, parsed.toolCalls.size)
+        assertEquals("toolu_2", parsed.toolCalls.first().id)
+        assertEquals("search_tracks", parsed.toolCalls.first().name)
+        assertEquals(195L, AiUsageTracker.parseUsageTokens(responseJson))
+    }
+
+    @Test
+    fun testCustomPresetsMultiModelsContextAndReasoningEffort() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        // 创建并激活自定义预设（含 Responses API、多个模型、自定义上下文与推理强度）
+        val preset = AiProviderPreset(
+            id = "relay_1",
+            name = "我的中转站",
+            provider = AiProviderType.CUSTOM,
+            apiFormat = AiApiFormat.OPENAI,
+            baseUri = "https://relay.example.com/v1",
+            apiKey = "sk-relay-secret-9999",
+            model = "gpt-5",
+            models = listOf("gpt-5", "gpt-5-mini"),
+            useResponsesApi = true,
+            maxContextTokens = 200_000,
+            reasoningEffort = AiReasoningEffort.HIGH,
+        )
+        manager.saveCustomPreset(preset, activate = true)
+
+        assertEquals("relay_1", manager.currentConfig.activePresetId)
+        assertTrue(manager.currentConfig.openAiResponsesApiEnabled)
+        assertEquals(200_000, manager.currentConfig.maxContextTokens)
+        assertEquals(AiReasoningEffort.HIGH, manager.currentConfig.reasoningEffort)
+        assertEquals(listOf("gpt-5", "gpt-5-mini"), manager.currentConfig.customModels)
+
+        // 手动批量添加多模型应自动同步回当前激活的自定义预设
+        val added = manager.addCustomModels("claude-sonnet-4-5, deepseek-reasoner\ngpt-5")
+        assertEquals(listOf("claude-sonnet-4-5", "deepseek-reasoner"), added)
+        assertTrue(manager.currentConfig.customModels.contains("claude-sonnet-4-5"))
+
+        // 推理强度修改也自动同步并持久化
+        manager.setReasoningEffort(AiReasoningEffort.XHIGH)
+        val reloaded = AiConfigManager(storage = storage)
+        assertEquals("relay_1", reloaded.currentConfig.activePresetId)
+        assertEquals(1, reloaded.currentConfig.customPresets.size)
+        val reloadedPreset = reloaded.currentConfig.activeCustomPreset()!!
+        assertEquals(AiReasoningEffort.XHIGH, reloadedPreset.reasoningEffort)
+        assertEquals(200_000, reloadedPreset.maxContextTokens)
+        assertTrue(reloadedPreset.useResponsesApi)
+        assertEquals("sk-relay-secret-9999", reloadedPreset.apiKey)
+        assertTrue(reloadedPreset.models.contains("deepseek-reasoner"))
+
+        // 校验跨协议推理强度载荷映射
+        val responsesPayload = AiAgentProtocol.buildOpenAiResponsesPayload(
+            model = "gpt-5",
+            systemPrompt = null,
+            messages = listOf(AiAgentMessage.User("hi")),
+            tools = emptyList(),
+            temperature = 0.7f,
+            reasoningEffort = AiReasoningEffort.HIGH,
+        )
+        assertTrue(responsesPayload.toString().contains("\"effort\":\"high\""))
+
+        val chatPayload = AiAgentProtocol.buildOpenAiChatToolsPayload(
+            model = "o3-mini",
+            systemPrompt = null,
+            messages = listOf(AiAgentMessage.User("hi")),
+            tools = emptyList(),
+            temperature = 0.7f,
+            reasoningEffort = AiReasoningEffort.LOW,
+        )
+        assertEquals("low", chatPayload["reasoning_effort"].toString().trim('"'))
+
+        val claudePayload = AiAgentProtocol.buildAnthropicMessagesPayload(
+            model = "claude-sonnet-4-5",
+            systemPrompt = null,
+            messages = listOf(AiAgentMessage.User("hi")),
+            tools = emptyList(),
+            temperature = 0.5f,
+            maxTokens = 4096,
+            reasoningEffort = AiReasoningEffort.HIGH,
+        )
+        assertTrue(claudePayload.toString().contains("\"thinking\""))
+        assertTrue(claudePayload.toString().contains("\"budget_tokens\":16384"))
+        assertFalse(claudePayload.containsKey("temperature"), "Claude 启用 thinking 时不应传 temperature")
+        assertTrue(claudePayload["max_tokens"].toString().toInt() > 16384)
+
+        val geminiPayload = AiAgentProtocol.buildGeminiNativeToolsPayload(
+            model = "gemini-2.5-pro",
+            systemPrompt = null,
+            messages = listOf(AiAgentMessage.User("hi")),
+            tools = emptyList(),
+            temperature = 0.3f,
+            reasoningEffort = AiReasoningEffort.OFF,
+        )
+        assertTrue(geminiPayload.toString().contains("\"thinkingBudget\":0"))
+
+        // 删除预设清理激活状态
+        reloaded.deleteCustomPreset("relay_1")
+        assertEquals("", reloaded.currentConfig.activePresetId)
+        assertTrue(reloaded.currentConfig.customPresets.isEmpty())
+    }
 }

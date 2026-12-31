@@ -29,11 +29,15 @@ internal suspend fun AiConfigManager.performTestConnection(config: AiConfig): Re
     val base = config.normalizedBaseUri()
     val mark = timeSource.markNow()
 
-    // 优先探测 /models 端点（标准 OpenAI 规范）
-    val modelsUrl = "$base/models"
+    val isClaudeNative = config.isClaudeNative()
+
+    // 优先探测 /models 端点（OpenAI 与 Anthropic Messages API 均支持 GET /v1/models）
+    val modelsUrl = if (isClaudeNative) anthropicModelsUrl(base) else "$base/models"
     val response = runCatching {
         httpClient.get(modelsUrl) {
-            if (config.apiKey.isNotBlank()) {
+            if (isClaudeNative) {
+                aiAnthropicAuth(config.apiKey)
+            } else if (config.apiKey.isNotBlank()) {
                 aiAuth(config.apiKey)
             }
             timeout {
@@ -51,8 +55,8 @@ internal suspend fun AiConfigManager.performTestConnection(config: AiConfig): Re
         return@runCatching latency
     }
 
-    // 备用探测：发送最简 chat completion 探针
-    val chatUrl = "$base/chat/completions"
+    // 备用探测：发送最简消息探针
+    val chatUrl = if (isClaudeNative) anthropicMessagesUrl(base) else "$base/chat/completions"
     val probeBody = buildJsonObject {
         put("model", config.model.trim())
         put("messages", buildJsonArray {
@@ -65,7 +69,9 @@ internal suspend fun AiConfigManager.performTestConnection(config: AiConfig): Re
     }.toString()
 
     val chatResponse = httpClient.post(chatUrl) {
-        if (config.apiKey.isNotBlank()) {
+        if (isClaudeNative) {
+            aiAnthropicAuth(config.apiKey)
+        } else if (config.apiKey.isNotBlank()) {
             aiAuth(config.apiKey)
         }
         contentType(ContentType.Application.Json)
@@ -120,13 +126,16 @@ internal suspend fun AiConfigManager.performTestConnection(config: AiConfig): Re
 
 internal suspend fun AiConfigManager.performFetchAvailableModels(config: AiConfig): Result<List<String>> = runCatching {
     val base = config.normalizedBaseUri()
+    val isClaudeNative = config.isClaudeNative()
     val fetchedModels = mutableListOf<String>()
 
-    // 1. 尝试标准 OpenAI /models 端点
+    // 1. 尝试标准 /models 端点（OpenAI 与 Anthropic 均返回 data[].id）
     runCatching {
-        val modelsUrl = "$base/models"
+        val modelsUrl = if (isClaudeNative) anthropicModelsUrl(base) else "$base/models"
         val response = httpClient.get(modelsUrl) {
-            if (config.apiKey.isNotBlank()) {
+            if (isClaudeNative) {
+                aiAnthropicAuth(config.apiKey)
+            } else if (config.apiKey.isNotBlank()) {
                 aiAuth(config.apiKey)
             }
             timeout {

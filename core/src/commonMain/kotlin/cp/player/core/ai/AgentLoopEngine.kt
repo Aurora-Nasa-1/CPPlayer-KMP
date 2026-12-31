@@ -47,6 +47,11 @@ enum class ToolCategory(val key: String, val label: String) {
     SETTINGS("settings", "应用设置"),
     SYSTEM("system", "音源与诊断"),
     UX("ux", "交互与界面"),
+    SKILL("skill", "技能"),
+    MCP("mcp", "外部 MCP"),
+    FILES("files", "外部文件"),
+    CODING("coding", "编程与命令"),
+    SCRIPT("script", "JS 沙箱"),
 }
 
 /** 单个工具的执行结果（支持附加撤销快照、内联 A2UI 卡片、任务计划与选项卡片）。 */
@@ -70,13 +75,40 @@ data class AgentPlanItem(
     val status: String, // "pending" | "in_progress" | "done" | "failed"
 )
 
-/** Agent 向用户发起的结构化选择题卡片。 */
+/** 单个交互提问条目（支持单选、多选与自由补充）。 */
+@Serializable
+data class AgentQuestion(
+    val id: String = "q1",
+    val question: String,
+    val options: List<String> = emptyList(),
+    val multiSelect: Boolean = false,
+    val allowFreeText: Boolean = true,
+)
+
+/** Agent 向用户发起的结构化选择题卡片（支持单题兼容与多题分组真阻塞提问）。 */
 @Serializable
 data class AgentChoicePrompt(
     val question: String,
     val options: List<String>,
     val allowFreeText: Boolean = true,
-)
+    val multiSelect: Boolean = false,
+    val questions: List<AgentQuestion> = emptyList(),
+) {
+    fun effectiveQuestions(): List<AgentQuestion> =
+        if (questions.isNotEmpty()) {
+            questions
+        } else {
+            listOf(
+                AgentQuestion(
+                    id = "q1",
+                    question = question,
+                    options = options,
+                    multiSelect = multiSelect,
+                    allowFreeText = allowFreeText,
+                ),
+            )
+        }
+}
 
 /** 通用可调用工具接口（供 AI 助手与后续 Agent 复用）。 */
 interface RichAgentTool {
@@ -150,11 +182,18 @@ data class AgentLoopConfig(
     val maxSteps: Int = 12,
     val maxCallsPerStep: Int = 6,
     val maxTotalToolCalls: Int = 40,
-    val turnTimeoutMs: Long = 60_000L,
+    val turnTimeoutMs: Long = 90_000L,
     val temperature: Float? = 0.4f,
     val modelOverride: String? = null,
     val allowTools: Boolean = true,
-    val maxToolOutputChars: Int = 4_000,
+    /** 启用原生 API tool_calls / tool_use */
+    val nativeToolsEnabled: Boolean = true,
+    /** 启用提示词工具协议（关闭原生或端点不支持时使用） */
+    val promptToolsEnabled: Boolean = true,
+    /** Ask 只读模式：仅放行 [ToolRiskLevel.READ] 工具，拒绝一切写入/命令/破坏性操作。 */
+    val readOnlyOnly: Boolean = false,
+    val maxToolOutputChars: Int = ToolOutputGuard.DEFAULT_MAX_INLINE_BYTES,
+    val spillDir: String? = null,
     val debugFeature: String = "AI 助手",
 )
 
@@ -183,16 +222,29 @@ class AgentLoopEngine(
         systemPromptProvider: () -> String,
         toolsProvider: () -> List<RichAgentTool>,
         approvalHandler: suspend (AgentApprovalRequest) -> AgentApprovalDecision,
+        askUserHandler: (suspend (callId: String, prompt: AgentChoicePrompt) -> String?)? = null,
+        liveContextNoteProvider: (() -> String)? = null,
         registerUndo: ((label: String, action: suspend () -> Result<String>) -> String)? = null,
         onVerifiedTracks: ((List<String>) -> Unit)? = null,
+        onOutputSpilled: ((spillPath: String) -> Unit)? = null,
         onEvent: (AgentLoopEvent) -> Unit,
     ): AgentLoopOutcome {
-        if (!loopConfig.allowTools) {
-            return runInstantChatOnly(config, loopConfig, messages, systemPromptProvider(), onEvent)
+        if (!loopConfig.allowTools || (!loopConfig.nativeToolsEnabled && !loopConfig.promptToolsEnabled)) {
+            val stable = systemPromptProvider()
+            val live = liveContextNoteProvider?.invoke()?.takeIf { it.isNotBlank() }
+            if (live != null && messages.isNotEmpty()) {
+                val lastIdx = messages.lastIndex
+                val last = messages[lastIdx]
+                if (last is AiAgentMessage.User) {
+                    messages[lastIdx] = AiAgentMessage.User("$live\n\n${last.text}")
+                }
+            }
+            return runInstantChatOnly(config, loopConfig, messages, stable, onEvent)
         }
 
-        var usedJsonFallback = false
+        var usedJsonFallback = !loopConfig.nativeToolsEnabled && loopConfig.promptToolsEnabled
         var lastProtocol = AiAgentTurnProtocol.OPENAI_CHAT
+        var lastResponseId: String? = null
         val totalText = StringBuilder()
         val totalReasoning = StringBuilder()
         var totalToolCalls = 0
@@ -201,25 +253,49 @@ class AgentLoopEngine(
         var lastStepCompleted = 0
         var waitingForChoice = false
 
-        val maxSteps = loopConfig.maxSteps.coerceIn(1, 30)
+        val maxSteps = loopConfig.maxSteps.coerceIn(1, 40)
         for (step in 1..maxSteps) {
             lastStepCompleted = step
             onEvent(AgentLoopEvent.TurnStarted(step = step, maxSteps = maxSteps))
 
-            val activeTools = toolsProvider()
+            val rawTools = toolsProvider()
+            val activeTools = if (loopConfig.readOnlyOnly) {
+                rawTools.filter { it.riskLevel == ToolRiskLevel.READ }
+            } else {
+                rawTools
+            }
             val toolMap = activeTools.associateBy { it.spec.name }
-            val stepSystemPrompt = buildStepSystemPrompt(systemPromptProvider(), step, maxSteps)
+            // Prefix Cache 友好：systemPrompt 保持稳定前缀；动态实时状态仅作为尾部消息注记附加
+            val stableSystemPrompt = systemPromptProvider()
+            val stepSystemPrompt = buildStepSystemPrompt(stableSystemPrompt, step, maxSteps)
+            val turnMessages = if (liveContextNoteProvider != null) {
+                val live = liveContextNoteProvider().trim()
+                if (live.isNotEmpty() && messages.isNotEmpty()) {
+                    messages.toMutableList().apply {
+                        val lastUserIdx = indexOfLast { it is AiAgentMessage.User }
+                        if (lastUserIdx >= 0) {
+                            val u = this[lastUserIdx] as AiAgentMessage.User
+                            this[lastUserIdx] = AiAgentMessage.User("$live\n\n${u.text}")
+                        }
+                    }
+                } else {
+                    messages
+                }
+            } else {
+                messages
+            }
 
             val turnResult = if (!usedJsonFallback) {
                 val streamed = aiConfigManager.streamAgentTurn(
                     systemPrompt = stepSystemPrompt,
-                    messages = messages,
+                    messages = turnMessages,
                     tools = activeTools.map { it.spec },
                     modelOverride = loopConfig.modelOverride,
                     temperatureOverride = loopConfig.temperature,
                     timeoutMs = loopConfig.turnTimeoutMs,
                     debugFeature = "${loopConfig.debugFeature} · 第 $step 步",
                     config = config,
+                    previousResponseId = lastResponseId,
                     onEvent = { ev ->
                         when (ev) {
                             is AiAgentStreamEvent.ReasoningDelta -> {
@@ -232,7 +308,10 @@ class AgentLoopEngine(
                     },
                 )
                 if (streamed.isSuccess) {
-                    streamed.getOrThrow().also { lastProtocol = it.protocol }
+                    streamed.getOrThrow().also {
+                        lastProtocol = it.protocol
+                        if (!it.responseId.isNullOrBlank()) lastResponseId = it.responseId
+                    }
                 } else {
                     val err = streamed.exceptionOrNull()
                     if (err is CancellationException) throw err
@@ -241,7 +320,12 @@ class AgentLoopEngine(
                         onEvent(AgentLoopEvent.Failed(msg))
                         return AgentLoopOutcome.Failed(msg)
                     }
-                    // 仅当疑似不支持原生 tools 时降级 JSON 动作协议
+                    if (!loopConfig.promptToolsEnabled) {
+                        val msg = err?.message ?: "原生工具调用失败（已关闭提示词工具回退）"
+                        onEvent(AgentLoopEvent.Failed(msg))
+                        return AgentLoopOutcome.Failed(msg)
+                    }
+                    // 仅当允许提示词工具回退时降级
                     usedJsonFallback = true
                     requestJsonActionFallback(
                         config = config,
@@ -252,6 +336,10 @@ class AgentLoopEngine(
                         step = step,
                     )?.also {
                         lastProtocol = it.protocol
+                        if (it.reasoningText.isNotBlank()) {
+                            totalReasoning.append(it.reasoningText)
+                            onEvent(AgentLoopEvent.ReasoningDelta(it.reasoningText))
+                        }
                         if (it.text.isNotBlank()) onEvent(AgentLoopEvent.TextDelta(it.text))
                     } ?: run {
                         val msg = err?.message ?: "模型请求失败"
@@ -269,6 +357,10 @@ class AgentLoopEngine(
                     step = step,
                 )?.also {
                     lastProtocol = it.protocol
+                    if (it.reasoningText.isNotBlank()) {
+                        totalReasoning.append(it.reasoningText)
+                        onEvent(AgentLoopEvent.ReasoningDelta(it.reasoningText))
+                    }
                     if (it.text.isNotBlank()) onEvent(AgentLoopEvent.TextDelta(it.text))
                 } ?: run {
                     val msg = "模型未返回有效响应"
@@ -284,7 +376,10 @@ class AgentLoopEngine(
 
             val calls = turnResult.toolCalls.take(loopConfig.maxCallsPerStep)
             if (calls.isEmpty()) {
-                messages += AiAgentMessage.Assistant(text = turnResult.text)
+                messages += AiAgentMessage.Assistant(
+                    text = turnResult.text,
+                    thinkingBlocks = turnResult.thinkingBlocks,
+                )
                 onEvent(
                     AgentLoopEvent.Finished(
                         finalText = turnResult.text.ifBlank { totalText.toString() },
@@ -296,7 +391,11 @@ class AgentLoopEngine(
                 return AgentLoopOutcome.Completed(step)
             }
 
-            messages += AiAgentMessage.Assistant(text = turnResult.text, toolCalls = calls)
+            messages += AiAgentMessage.Assistant(
+                text = turnResult.text,
+                toolCalls = calls,
+                thinkingBlocks = turnResult.thinkingBlocks,
+            )
 
             val remainingBudget = (loopConfig.maxTotalToolCalls - totalToolCalls).coerceAtLeast(0)
             if (remainingBudget == 0) {
@@ -368,6 +467,21 @@ class AgentLoopEngine(
                     ),
                 )
 
+                if (loopConfig.readOnlyOnly && tool.riskLevel != ToolRiskLevel.READ) {
+                    val roMsg = buildJsonObject {
+                        put("error", "当前为只读问答（Ask）模式，禁止执行写入或命令工具；请提示用户切换到「自动」或「Agent」。")
+                    }.toString()
+                    onEvent(
+                        AgentLoopEvent.ToolFinished(
+                            callId = call.id,
+                            name = call.name,
+                            output = AgentToolOutput(roMsg, isError = true, summary = "只读模式已拦截"),
+                            elapsedMs = 0L,
+                        ),
+                    )
+                    return AiToolResult(callId = call.id, name = call.name, content = roMsg, isError = true)
+                }
+
                 // 审批门控（MUTATION / DESTRUCTIVE）
                 if (tool.riskLevel == ToolRiskLevel.MUTATION || tool.riskLevel == ToolRiskLevel.DESTRUCTIVE) {
                     val req = AgentApprovalRequest(
@@ -417,9 +531,30 @@ class AgentLoopEngine(
                 rawOutput.planItems?.let {
                     onEvent(AgentLoopEvent.PlanUpdated(it))
                 }
-                rawOutput.choicePrompt?.let {
-                    waitingForChoice = true
-                    onEvent(AgentLoopEvent.ChoiceRequested(it))
+                val choicePrompt = rawOutput.choicePrompt
+                var effectiveRawContent = rawOutput.content
+                var effectiveSummary = rawOutput.summary
+                if (choicePrompt != null) {
+                    if (askUserHandler != null) {
+                        val answer = askUserHandler(call.id, choicePrompt)
+                        if (answer != null) {
+                            effectiveRawContent = buildJsonObject {
+                                put("answered", true)
+                                put("question", choicePrompt.question)
+                                put("userAnswer", answer)
+                            }.toString()
+                            effectiveSummary = "已回答：${answer.replace('\n', ' ').take(40)}"
+                        } else {
+                            effectiveRawContent = buildJsonObject {
+                                put("cancelled", true)
+                                put("reason", "用户跳过或取消了提问")
+                            }.toString()
+                            effectiveSummary = "已跳过提问"
+                        }
+                    } else {
+                        waitingForChoice = true
+                        onEvent(AgentLoopEvent.ChoiceRequested(choicePrompt))
+                    }
                 }
                 val undoId = if (!rawOutput.isError && rawOutput.undoAction != null && registerUndo != null) {
                     registerUndo(rawOutput.undoLabel ?: "撤销「${tool.displayLabel}」", rawOutput.undoAction)
@@ -427,14 +562,18 @@ class AgentLoopEngine(
                     null
                 }
 
-                val trimmedContent = if (rawOutput.content.length > loopConfig.maxToolOutputChars) {
-                    rawOutput.content.take(loopConfig.maxToolOutputChars) + "\n...(内容已截断，请缩小范围或分页查询)"
-                } else {
-                    rawOutput.content
-                }
-                val finalOutput = rawOutput.copy(content = trimmedContent)
+                val guarded = ToolOutputGuard.enforce(
+                    content = effectiveRawContent,
+                    callId = call.id,
+                    toolName = call.name,
+                    spillDir = loopConfig.spillDir,
+                    maxBytes = loopConfig.maxToolOutputChars,
+                    preferHeadTail = call.name == "run_checks" || call.name == "shell_exec",
+                )
+                guarded.spilledPath?.let { onOutputSpilled?.invoke(it) }
+                val finalOutput = rawOutput.copy(content = guarded.text, summary = effectiveSummary)
                 onEvent(AgentLoopEvent.ToolFinished(call.id, call.name, finalOutput, elapsedMs, undoId = undoId))
-                return AiToolResult(callId = call.id, name = call.name, content = trimmedContent, isError = rawOutput.isError)
+                return AiToolResult(callId = call.id, name = call.name, content = guarded.text, isError = rawOutput.isError)
             }
 
             if (readCalls.isNotEmpty()) {
@@ -463,7 +602,7 @@ class AgentLoopEngine(
             }
 
             // 步数将满前的轻量压缩（保留最近消息与系统关键线索）
-            compactOldToolOutputsIfNeeded(messages)
+            compactOldToolOutputsIfNeeded(messages, config.maxContextTokens)
         }
 
         val reason = "已执行 $maxSteps 步，你可以点击「继续执行」让我接着完成。"
@@ -541,9 +680,9 @@ $toolDocs
 对话记录：
 $transcript
 
-若需继续调用工具请输出：{"thought":"简短思考","tool_calls":[{"name":"工具名","arguments":{}}],"final_answer":""}
-若已完成请输出：{"thought":"简短思考","tool_calls":[],"final_answer":"面向用户的中文回答"}
-仅输出严格 JSON。
+输出格式（严格 JSON）：
+- 调用工具：{"thought":"简短思考","tool_calls":[{"name":"工具名","arguments":{}}],"final_answer":""}
+- 结束回答：{"thought":"简短思考","tool_calls":[],"final_answer":"面向用户的中文回答"}
 """.trimIndent()
         val raw = aiConfigManager.requestTextChat(
             prompt = prompt,
@@ -552,14 +691,41 @@ $transcript
             temperatureOverride = loopConfig.temperature,
             jsonMode = true,
             timeoutMs = loopConfig.turnTimeoutMs,
-            debugFeature = "${loopConfig.debugFeature} · JSON回退 $step",
+            debugFeature = "${loopConfig.debugFeature} · 提示词工具 $step",
             config = config,
         ).getOrNull()?.trim().orEmpty()
         if (raw.isEmpty()) return null
+        // 兼容 <tool_call>{...}</tool_call> 标签
+        val xmlCallRegex = Regex("(?is)<tool_call>(.*?)</tool_call>")
+        val xmlMatches = xmlCallRegex.findAll(raw).toList()
+        if (xmlMatches.isNotEmpty()) {
+            val calls = xmlMatches.mapIndexedNotNull { idx, m ->
+                val obj = runCatching { json.parseToJsonElement(m.groupValues[1].trim()).jsonObject }.getOrNull()
+                    ?: return@mapIndexedNotNull null
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (name.isEmpty()) return@mapIndexedNotNull null
+                AiToolCall(id = "pt_${step}_$idx", name = name, argumentsJson = obj["arguments"]?.toString() ?: "{}")
+            }
+            val cleaned = xmlCallRegex.replace(raw, "").trim()
+            val (text, thinkText) = splitThinkingAndContent(cleaned)
+            return AiAgentTurnResponse(
+                text = if (calls.isEmpty()) text else "",
+                toolCalls = calls,
+                protocol = AiAgentTurnProtocol.JSON_FALLBACK,
+                rawResponse = raw,
+                reasoningText = thinkText,
+            )
+        }
         val jsonStart = raw.indexOf('{')
         val jsonEnd = raw.lastIndexOf('}')
         if (jsonStart < 0 || jsonEnd <= jsonStart) {
-            return AiAgentTurnResponse(text = raw, toolCalls = emptyList(), protocol = AiAgentTurnProtocol.JSON_FALLBACK)
+            val (clean, think) = splitThinkingAndContent(raw)
+            return AiAgentTurnResponse(
+                text = clean,
+                toolCalls = emptyList(),
+                protocol = AiAgentTurnProtocol.JSON_FALLBACK,
+                reasoningText = think,
+            )
         }
         val obj = runCatching { json.parseToJsonElement(raw.substring(jsonStart, jsonEnd + 1)).jsonObject }
             .getOrNull() ?: return null
@@ -587,8 +753,13 @@ $transcript
             base
         }
 
-    private fun compactOldToolOutputsIfNeeded(messages: MutableList<AiAgentMessage>) {
-        // 总字符数超 28,000 时折叠最早的工具返回（保留最近 6 条消息完整）
+    private fun compactOldToolOutputsIfNeeded(messages: MutableList<AiAgentMessage>, maxContextTokens: Int = 0) {
+        // 自定义最大上下文时按约 1.4 chars/token 动态缩放折叠阈值（默认 28,000 字符）
+        val thresholdChars = if (maxContextTokens > 0) {
+            (maxContextTokens * 1.4f).toInt().coerceIn(8_000, 600_000)
+        } else {
+            28_000
+        }
         val totalChars = messages.sumOf { msg ->
             when (msg) {
                 is AiAgentMessage.User -> msg.text.length
@@ -596,7 +767,7 @@ $transcript
                 is AiAgentMessage.Tool -> msg.results.sumOf { it.content.length }
             }
         }
-        if (totalChars < 28_000 || messages.size <= 8) return
+        if (totalChars < thresholdChars || messages.size <= 8) return
         val cutoff = messages.size - 6
         for (i in 0 until cutoff) {
             val msg = messages[i] as? AiAgentMessage.Tool ?: continue

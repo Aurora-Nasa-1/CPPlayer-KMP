@@ -26,6 +26,7 @@ data class McpToolDefinition(
     val name: String,
     val description: String,
     val inputSchema: JsonObject,
+    val readOnlyHint: Boolean = false,
 ) {
     fun toAiToolSpec(prefix: String = "mcp_"): AiToolSpec = AiToolSpec(
         name = if (prefix.isNotEmpty() && !name.startsWith(prefix)) "$prefix$name" else name,
@@ -125,7 +126,9 @@ class McpHttpClient(
                 put("type", "object")
                 put("properties", buildJsonObject {})
             }
-            McpToolDefinition(name = name, description = desc, inputSchema = schema)
+            val readOnlyHint = (obj["annotations"] as? JsonObject)
+                ?.get("readOnlyHint")?.jsonPrimitive?.booleanOrNull ?: false
+            McpToolDefinition(name = name, description = desc, inputSchema = schema, readOnlyHint = readOnlyHint)
         }
     }
 

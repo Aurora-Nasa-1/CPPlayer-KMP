@@ -35,6 +35,12 @@ data class AiToolResult(
     val isError: Boolean = false,
 )
 
+/** Claude 扩展思考块（保留 `signature` 以便在多步工具调用循环中原样回传）。 */
+data class AiThinkingBlock(
+    val thinking: String,
+    val signature: String = "",
+)
+
 /** 多轮 Agent 对话消息（协议无关的中间表示）。 */
 sealed class AiAgentMessage {
     data class User(val text: String) : AiAgentMessage()
@@ -42,6 +48,7 @@ sealed class AiAgentMessage {
     data class Assistant(
         val text: String = "",
         val toolCalls: List<AiToolCall> = emptyList(),
+        val thinkingBlocks: List<AiThinkingBlock> = emptyList(),
     ) : AiAgentMessage()
 
     data class Tool(
@@ -53,6 +60,7 @@ sealed class AiAgentMessage {
 enum class AiAgentTurnProtocol(val label: String) {
     OPENAI_RESPONSES("OpenAI Responses API"),
     OPENAI_CHAT("OpenAI Chat Completions"),
+    ANTHROPIC_MESSAGES("Anthropic Messages (Claude)"),
     GEMINI_NATIVE("Gemini Native"),
     JSON_FALLBACK("JSON 动作回退"),
 }
@@ -64,6 +72,14 @@ data class AiAgentTurnResponse(
     val protocol: AiAgentTurnProtocol,
     val rawResponse: String = "",
     val reasoningText: String = "",
+    /** OpenAI Responses API 返回的 `id`（用于 `previous_response_id` 串联） */
+    val responseId: String? = null,
+    /** 命中前缀缓存的输入 Token 数（OpenAI `cached_tokens` / Claude `cache_read_input_tokens`） */
+    val cachedInputTokens: Int = 0,
+    /** Claude 写入前缀缓存的输入 Token 数（`cache_creation_input_tokens`） */
+    val cacheCreationTokens: Int = 0,
+    /** Claude 扩展思考块（含 signature，多步工具调用回传防 400） */
+    val thinkingBlocks: List<AiThinkingBlock> = emptyList(),
 )
 
 /** 流式 Agent 单轮增量事件。 */
@@ -96,17 +112,36 @@ internal object AiAgentProtocol {
         isLenient = true
     }
 
-    /** 构造 OpenAI Responses API (`/responses`) 请求体。 */
+    /** 构造 OpenAI Responses API (`/responses`) 请求体（融合 reasoning.summary、previous_response_id、store 与流式）。 */
     fun buildOpenAiResponsesPayload(
         model: String,
         systemPrompt: String?,
         messages: List<AiAgentMessage>,
         tools: List<AiToolSpec>,
         temperature: Float,
+        reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
+        stream: Boolean = false,
+        previousResponseId: String? = null,
+        store: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("model", model)
-        if (!AiConfigManager.isReasoningModel(model)) {
+        if (stream) put("stream", true)
+        if (store || !previousResponseId.isNullOrBlank()) {
+            put("store", true)
+        } else {
+            put("store", false)
+        }
+        if (!previousResponseId.isNullOrBlank()) {
+            put("previous_response_id", previousResponseId)
+        }
+        if (!AiConfigManager.isReasoningModel(model) && reasoningEffort.openAiWireValue == null) {
             put("temperature", temperature)
+        }
+        reasoningEffort.openAiWireValue?.let { effort ->
+            put("reasoning", buildJsonObject {
+                put("effort", effort)
+                if (effort != "none") put("summary", "auto")
+            })
         }
         if (!systemPrompt.isNullOrBlank()) {
             put("instructions", systemPrompt)
@@ -125,8 +160,14 @@ internal object AiAgentProtocol {
             put("tool_choice", "auto")
             put("parallel_tool_calls", true)
         }
+        // 使用 previous_response_id 串联时，仅发送最后一轮新增的 tool output 或 user 消息
+        val inputMessages = if (!previousResponseId.isNullOrBlank()) {
+            listOfNotNull(messages.lastOrNull())
+        } else {
+            messages
+        }
         put("input", buildJsonArray {
-            for (msg in messages) {
+            for (msg in inputMessages) {
                 when (msg) {
                     is AiAgentMessage.User -> add(buildJsonObject {
                         put("role", "user")
@@ -235,12 +276,18 @@ internal object AiAgentProtocol {
             }
         }
         val combinedReasoning = listOf(apiReasoning, thinkText).filter { it.isNotBlank() }.joinToString("\n\n")
+        val responseId = root["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val cachedTokens = root["usage"]?.jsonObject
+            ?.get("input_tokens_details")?.jsonObject
+            ?.get("cached_tokens")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         return AiAgentTurnResponse(
             text = text,
             toolCalls = toolCalls,
             protocol = AiAgentTurnProtocol.OPENAI_RESPONSES,
             rawResponse = rawJson,
             reasoningText = combinedReasoning,
+            responseId = responseId,
+            cachedInputTokens = cachedTokens,
         )
     }
 
@@ -252,11 +299,15 @@ internal object AiAgentProtocol {
         tools: List<AiToolSpec>,
         temperature: Float,
         stream: Boolean = false,
+        reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
     ): JsonObject = buildJsonObject {
         put("model", model)
         put("stream", stream)
         if (!AiConfigManager.isReasoningModel(model)) {
             put("temperature", temperature)
+        }
+        reasoningEffort.openAiWireValue?.let { effort ->
+            put("reasoning_effort", effort)
         }
         if (tools.isNotEmpty()) {
             put("tools", buildJsonArray {
@@ -353,12 +404,16 @@ internal object AiAgentProtocol {
             .ifBlank { message?.get("reasoning")?.jsonPrimitive?.contentOrNull.orEmpty() }
         val (cleanText, thinkText) = splitThinkingAndContent(contentText.trim())
         val combinedReasoning = listOf(apiReasoning, thinkText).filter { it.isNotBlank() }.joinToString("\n\n")
+        val cachedTokens = root["usage"]?.jsonObject
+            ?.get("prompt_tokens_details")?.jsonObject
+            ?.get("cached_tokens")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         return AiAgentTurnResponse(
             text = cleanText,
             toolCalls = toolCalls,
             protocol = AiAgentTurnProtocol.OPENAI_CHAT,
             rawResponse = rawJson,
             reasoningText = combinedReasoning,
+            cachedInputTokens = cachedTokens,
         )
     }
 
@@ -369,6 +424,7 @@ internal object AiAgentProtocol {
         messages: List<AiAgentMessage>,
         tools: List<AiToolSpec>,
         temperature: Float,
+        reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
     ): JsonObject = buildJsonObject {
         if (!systemPrompt.isNullOrBlank()) {
             put("systemInstruction", buildJsonObject {
@@ -445,6 +501,11 @@ internal object AiAgentProtocol {
             if (!AiConfigManager.isReasoningModel(model)) {
                 put("temperature", temperature)
             }
+            reasoningEffort.geminiThinkingBudget?.let { budget ->
+                put("thinkingConfig", buildJsonObject {
+                    put("thinkingBudget", budget)
+                })
+            }
         })
     }
 
@@ -475,6 +536,204 @@ internal object AiAgentProtocol {
             toolCalls = toolCalls,
             protocol = AiAgentTurnProtocol.GEMINI_NATIVE,
             rawResponse = rawJson,
+        )
+    }
+
+    /** 构造 Anthropic Messages API (`/v1/messages`) 带工具请求体（融合 Prompt Caching 与 Thinking signature 回传）。 */
+    fun buildAnthropicMessagesPayload(
+        model: String,
+        systemPrompt: String?,
+        messages: List<AiAgentMessage>,
+        tools: List<AiToolSpec>,
+        temperature: Float,
+        maxTokens: Int = 4096,
+        stream: Boolean = false,
+        reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
+        enablePromptCaching: Boolean = false,
+    ): JsonObject = buildJsonObject {
+        val thinkingBudget = reasoningEffort.anthropicBudgetTokens?.takeIf { it > 0 }
+        val effectiveMaxTokens = if (thinkingBudget != null) {
+            maxOf(maxTokens, thinkingBudget + 2048).coerceAtMost(64_000)
+        } else {
+            maxTokens.coerceAtLeast(1)
+        }
+        put("model", model)
+        put("max_tokens", effectiveMaxTokens)
+        if (stream) {
+            put("stream", true)
+        }
+        if (thinkingBudget != null) {
+            put("thinking", buildJsonObject {
+                put("type", "enabled")
+                put("budget_tokens", thinkingBudget)
+            })
+        } else if (!AiConfigManager.isReasoningModel(model)) {
+            put("temperature", temperature)
+        }
+        if (!systemPrompt.isNullOrBlank()) {
+            if (enablePromptCaching) {
+                put("system", buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", systemPrompt)
+                        put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                    })
+                })
+            } else {
+                put("system", systemPrompt)
+            }
+        }
+        if (tools.isNotEmpty()) {
+            put("tools", buildJsonArray {
+                tools.forEachIndexed { idx, tool ->
+                    add(buildJsonObject {
+                        put("name", tool.name)
+                        put("description", tool.description)
+                        put("input_schema", tool.parameters)
+                        if (enablePromptCaching && idx == tools.lastIndex) {
+                            put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                        }
+                    })
+                }
+            })
+        }
+        // Anthropic 要求消息以 user/assistant 交替出现，且 tool_result 位于紧随 assistant tool_use 之后的 user 消息内。
+        val normalized = ArrayList<Pair<String, MutableList<JsonObject>>>()
+        fun appendRoleBlocks(role: String, blocks: List<JsonObject>) {
+            if (blocks.isEmpty()) return
+            val last = normalized.lastOrNull()
+            if (last != null && last.first == role) {
+                last.second.addAll(blocks)
+            } else {
+                normalized += role to blocks.toMutableList()
+            }
+        }
+        for (msg in messages) {
+            when (msg) {
+                is AiAgentMessage.User -> appendRoleBlocks(
+                    "user",
+                    listOf(buildJsonObject {
+                        put("type", "text")
+                        put("text", msg.text)
+                    }),
+                )
+                is AiAgentMessage.Assistant -> {
+                    val blocks = ArrayList<JsonObject>()
+                    for (tb in msg.thinkingBlocks) {
+                        if (tb.signature.isNotBlank()) {
+                            blocks += buildJsonObject {
+                                put("type", "thinking")
+                                put("thinking", tb.thinking)
+                                put("signature", tb.signature)
+                            }
+                        }
+                    }
+                    if (msg.text.isNotBlank()) {
+                        blocks += buildJsonObject {
+                            put("type", "text")
+                            put("text", msg.text)
+                        }
+                    }
+                    for (call in msg.toolCalls) {
+                        val parsedInput = runCatching {
+                            json.parseToJsonElement(call.argumentsJson.ifBlank { "{}" }).jsonObject
+                        }.getOrElse { buildJsonObject {} }
+                        blocks += buildJsonObject {
+                            put("type", "tool_use")
+                            put("id", call.id)
+                            put("name", call.name)
+                            put("input", parsedInput)
+                        }
+                    }
+                    appendRoleBlocks("assistant", blocks)
+                }
+                is AiAgentMessage.Tool -> {
+                    val blocks = msg.results.map { res ->
+                        buildJsonObject {
+                            put("type", "tool_result")
+                            put("tool_use_id", res.callId)
+                            put("content", res.content)
+                            if (res.isError) put("is_error", true)
+                        }
+                    }
+                    appendRoleBlocks("user", blocks)
+                }
+            }
+        }
+        // 多轮对话中为倒数第二条 user 消息打 cache_control 断点，实现滚动上下文缓存
+        if (enablePromptCaching && normalized.size >= 4) {
+            val prevUserIdx = normalized.dropLast(1).indexOfLast { it.first == "user" }
+            if (prevUserIdx >= 0) {
+                val blocks = normalized[prevUserIdx].second
+                val lastIdx = blocks.lastIndex
+                if (lastIdx >= 0) {
+                    val lastBlock = blocks[lastIdx]
+                    blocks[lastIdx] = buildJsonObject {
+                        lastBlock.forEach { (k, v) -> put(k, v) }
+                        put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                    }
+                }
+            }
+        }
+        put("messages", buildJsonArray {
+            for ((role, blocks) in normalized) {
+                add(buildJsonObject {
+                    put("role", role)
+                    put("content", buildJsonArray { blocks.forEach { add(it) } })
+                })
+            }
+        })
+    }
+
+    /** 解析 Anthropic Messages API 响应 JSON（支持 `text`、`thinking` 含 `signature`、`tool_use` 与缓存统计）。 */
+    fun parseAnthropicMessagesOutput(rawJson: String): AiAgentTurnResponse {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val contentBlocks = root["content"]?.jsonArray
+        val textParts = ArrayList<String>()
+        val thinkingParts = ArrayList<String>()
+        val thinkingBlocks = ArrayList<AiThinkingBlock>()
+        val toolCalls = ArrayList<AiToolCall>()
+        if (contentBlocks != null) {
+            var seq = 0
+            for (el in contentBlocks) {
+                val block = el as? JsonObject ?: continue
+                when (block["type"]?.jsonPrimitive?.contentOrNull) {
+                    "text" -> block["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
+                        textParts += it
+                    }
+                    "thinking" -> {
+                        val th = block["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val sig = block["signature"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (th.isNotEmpty()) thinkingParts += th
+                        if (th.isNotEmpty() || sig.isNotEmpty()) {
+                            thinkingBlocks += AiThinkingBlock(thinking = th, signature = sig)
+                        }
+                    }
+                    "tool_use" -> {
+                        val name = block["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                        if (name.isEmpty()) continue
+                        val id = block["id"]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+                            ?: "claude_call_${seq++}"
+                        val args = block["input"]?.toString() ?: "{}"
+                        toolCalls += AiToolCall(id = id, name = name, argumentsJson = args)
+                    }
+                }
+            }
+        }
+        val usageObj = root["usage"]?.jsonObject
+        val cacheRead = usageObj?.get("cache_read_input_tokens")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+        val cacheCreate = usageObj?.get("cache_creation_input_tokens")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+        val (cleanText, thinkTagText) = splitThinkingAndContent(textParts.joinToString("\n").trim())
+        val combinedReasoning = (thinkingParts + thinkTagText).filter { it.isNotBlank() }.joinToString("\n\n")
+        return AiAgentTurnResponse(
+            text = cleanText,
+            toolCalls = toolCalls,
+            protocol = AiAgentTurnProtocol.ANTHROPIC_MESSAGES,
+            rawResponse = rawJson,
+            reasoningText = combinedReasoning,
+            cachedInputTokens = cacheRead,
+            cacheCreationTokens = cacheCreate,
+            thinkingBlocks = thinkingBlocks,
         )
     }
 

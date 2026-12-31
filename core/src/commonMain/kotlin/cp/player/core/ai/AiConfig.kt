@@ -3,6 +3,105 @@ package cp.player.core.ai
 import kotlinx.serialization.Serializable
 
 /**
+ * AI 服务支持的协议格式（控制实际请求的端点路径、鉴权头与消息格式）。
+ */
+@Serializable
+enum class AiApiFormat(val displayName: String) {
+    /** 自动按供应商预设或 Base URI 推断（默认，兼容历史配置） */
+    AUTO("自动识别"),
+    /** OpenAI 兼容协议（`/chat/completions`、`/responses`、`Authorization: Bearer`） */
+    OPENAI("OpenAI 兼容"),
+    /** Anthropic Claude 原生 Messages API（`/v1/messages`、`x-api-key`、`anthropic-version`） */
+    ANTHROPIC("Claude (Anthropic Messages)"),
+    /** Google Gemini 原生 API（`:generateContent`、`x-goog-api-key`） */
+    GEMINI_NATIVE("Gemini 原生"),
+}
+
+/**
+ * AI 服务支持的推理强度档位（参考 RikkaHub，跨 OpenAI / Claude / Gemini 映射）。
+ */
+@Serializable
+enum class AiReasoningEffort(
+    val displayName: String,
+    val shortLabel: String,
+    val description: String,
+    val openAiWireValue: String? = null,
+    val anthropicBudgetTokens: Int? = null,
+    val geminiThinkingBudget: Int? = null,
+) {
+    AUTO(
+        displayName = "默认（自动）",
+        shortLabel = "自动",
+        description = "不显式覆盖，由模型按默认策略决定",
+        openAiWireValue = null,
+        anthropicBudgetTokens = null,
+        geminiThinkingBudget = null,
+    ),
+    OFF(
+        displayName = "关闭思考",
+        shortLabel = "关",
+        description = "关闭推理/思考以获得更快响应",
+        openAiWireValue = "none",
+        anthropicBudgetTokens = 0,
+        geminiThinkingBudget = 0,
+    ),
+    LOW(
+        displayName = "低",
+        shortLabel = "低",
+        description = "轻量思考，适合简单问答与翻译",
+        openAiWireValue = "low",
+        anthropicBudgetTokens = 2048,
+        geminiThinkingBudget = 1024,
+    ),
+    MEDIUM(
+        displayName = "中",
+        shortLabel = "中",
+        description = "均衡思考深度与响应延迟",
+        openAiWireValue = "medium",
+        anthropicBudgetTokens = 8192,
+        geminiThinkingBudget = 4096,
+    ),
+    HIGH(
+        displayName = "高",
+        shortLabel = "高",
+        description = "深度推理，适合复杂规划与多步工具调用",
+        openAiWireValue = "high",
+        anthropicBudgetTokens = 16384,
+        geminiThinkingBudget = 8192,
+    ),
+    XHIGH(
+        displayName = "极高",
+        shortLabel = "极高",
+        description = "最大化思考预算，耗时与 Token 消耗更高",
+        openAiWireValue = "xhigh",
+        anthropicBudgetTokens = 32768,
+        geminiThinkingBudget = 24576,
+    );
+}
+
+/**
+ * 用户自定义保存的供应商预设（支持多中转/多账号并存与一键切换）。
+ */
+@Serializable
+data class AiProviderPreset(
+    val id: String,
+    val name: String,
+    val provider: AiProviderType = AiProviderType.CUSTOM,
+    val apiFormat: AiApiFormat = AiApiFormat.AUTO,
+    val baseUri: String = AiProviderType.CUSTOM.defaultBaseUri,
+    val apiKey: String = "",
+    val model: String = AiProviderType.CUSTOM.defaultModel,
+    /** 手动添加或拉取后保存的模型列表 */
+    val models: List<String> = emptyList(),
+    /** 是否优先使用 OpenAI Responses API (`/responses`) */
+    val useResponsesApi: Boolean = false,
+    /** 自定义最大上下文窗口（tokens，0 表示使用默认值） */
+    val maxContextTokens: Int = 0,
+    /** 该预设的默认推理强度 */
+    val reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
+)
+
+/**
  * AI 服务支持的供应商类型。
  */
 @Serializable
@@ -29,6 +128,21 @@ enum class AiProviderType(
         ),
         note = "标准 OpenAI 兼容接口，支持 GPT-4o 与音频多模态模型",
         supportsAudioInput = true,
+    ),
+    CLAUDE(
+        displayName = "Claude (Anthropic)",
+        defaultBaseUri = "https://api.anthropic.com/v1",
+        defaultModel = "claude-sonnet-4-5",
+        presetModels = listOf(
+            "claude-sonnet-4-5",
+            "claude-opus-4-5",
+            "claude-haiku-4-5",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-sonnet-latest",
+            "claude-3-5-haiku-latest",
+        ),
+        note = "Anthropic Claude 原生 Messages API，支持工具调用与流式输出，亦兼容第三方 Claude 中转端点",
+        supportsAudioInput = false,
     ),
     DEEPSEEK(
         displayName = "DeepSeek",
@@ -70,11 +184,58 @@ enum class AiProviderType(
             "gpt-4o-audio-preview",
             "gemini-2.5-flash",
             "deepseek-chat",
-            "claude-3-5-sonnet",
+            "claude-sonnet-4-5",
+            "claude-3-5-sonnet-latest",
         ),
-        note = "兼容任何 OpenAI 规范的第三方中转或企业私有部署端点",
+        note = "兼容 OpenAI / Anthropic Messages / Gemini 协议的第三方中转或私有部署端点",
         supportsAudioInput = true,
     );
+}
+
+/** MCP 传输方式。 */
+@Serializable
+enum class McpTransportType(val label: String) {
+    STREAMABLE_HTTP("Streamable HTTP"),
+    STDIO("本地命令 (Stdio)"),
+}
+
+/** MCP Server 挂载范围。 */
+@Serializable
+enum class McpServerScope(val label: String) {
+    ASSISTANT("AI 助手"),
+    AI_SEARCH("AI 搜索"),
+    BOTH("助手与搜索"),
+}
+
+/** 单个外部 MCP Server 配置（支持多服务并存，默认懒加载零底座税）。 */
+@Serializable
+data class McpServerConfig(
+    val id: String,
+    val name: String,
+    val alias: String = "",
+    val enabled: Boolean = true,
+    val transport: McpTransportType = McpTransportType.STREAMABLE_HTTP,
+    val serverUrl: String = "",
+    val authToken: String = "",
+    val command: String = "",
+    val args: List<String> = emptyList(),
+    val scope: McpServerScope = McpServerScope.BOTH,
+    /** 是否信任工具声明的 `annotations.readOnlyHint = true`（关闭时远端工具一律按 MUTATION 审批） */
+    val trustReadOnlyHint: Boolean = true,
+    val description: String = "",
+) {
+    fun effectiveAlias(): String {
+        val raw = alias.trim().ifBlank { name.trim() }.ifBlank { id }
+        return raw.lowercase().replace(Regex("[^a-z0-9_]"), "_").trim('_').ifBlank { "server" }.take(24)
+    }
+
+    fun isConfigured(): Boolean = when (transport) {
+        McpTransportType.STREAMABLE_HTTP -> {
+            val url = serverUrl.trim()
+            enabled && (url.startsWith("http://") || url.startsWith("https://"))
+        }
+        McpTransportType.STDIO -> enabled && command.trim().isNotEmpty()
+    }
 }
 
 /**
@@ -86,7 +247,9 @@ data class AiConfig(
     val enabled: Boolean = true,
     /** 当前选中的供应商类型 */
     val provider: AiProviderType = AiProviderType.CUSTOM,
-    /** OpenAI 兼容端点基地址 (Base URI) */
+    /** 接口协议格式（默认 AUTO 自动按供应商与 Base URI 推断） */
+    val apiFormat: AiApiFormat = AiApiFormat.AUTO,
+    /** 接口基地址 (Base URI) */
     val baseUri: String = AiProviderType.CUSTOM.defaultBaseUri,
     /** 访问密钥 API Key */
     val apiKey: String = "",
@@ -150,6 +313,16 @@ data class AiConfig(
     val tokenBudget: Long = 0L,
     /** 是否优先使用 OpenAI Responses API (`/responses`) 执行多轮工具调用（不可用时自动回退 Chat Completions） */
     val openAiResponsesApiEnabled: Boolean = false,
+    /** 自定义最大上下文窗口（tokens，0 表示默认自动策略） */
+    val maxContextTokens: Int = 0,
+    /** 全局推理强度（参考 RikkaHub：自动 / 关 / 低 / 中 / 高 / 极高） */
+    val reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
+    /** 当前端点手动添加或保存的模型 ID 列表 */
+    val customModels: List<String> = emptyList(),
+    /** 当前激活的用户自定义预设 ID（空串表示内置预设） */
+    val activePresetId: String = "",
+    /** 用户自己创建的供应商预设列表 */
+    val customPresets: List<AiProviderPreset> = emptyList(),
     /** 是否在进阶 AI 搜索中挂载外部 MCP Server 工具（如 Web 搜索 MCP） */
     val aiSearchMcpEnabled: Boolean = false,
     /** 外部 MCP Server 的 Streamable HTTP 地址（例：https://example.com/mcp） */
@@ -166,6 +339,28 @@ data class AiConfig(
     val aiAssistantPermissionPolicy: String = "ASK_MUTATIONS",
     /** 外部 MCP Server 的可选 Bearer 访问令牌 */
     val aiSearchMcpAuthToken: String = "",
+    /** 多 MCP Server 配置列表（为空时自动兼容旧的 `aiSearchMcp*` 单服务配置） */
+    val mcpServers: List<McpServerConfig> = emptyList(),
+    /** AI 助手：允许加载本地 `SKILL.md` 技能 */
+    val aiAssistantSkillsEnabled: Boolean = true,
+    /** AI 助手：允许读取/编辑授权的外部文件与工作区目录 */
+    val aiAssistantFilesEnabled: Boolean = true,
+    /** AI 助手：允许桌面端执行非交互命令检查（`run_checks` / `apply_edits(verify)`，危险命令强确认） */
+    val aiAssistantShellEnabled: Boolean = true,
+    /** AI 助手：允许运行 QuickJS 沙箱脚本（纯计算默认免打扰，有超时与内存限额） */
+    val aiAssistantJsEnabled: Boolean = true,
+    /** AI 助手：JS 沙箱单次执行超时时间（秒，范围 1..15） */
+    val aiAssistantJsTimeoutSec: Int = 5,
+    /** AI 助手：已持久授权的外部工作区目录列表 */
+    val aiAssistantWorkspaceRoots: List<String> = emptyList(),
+    /** AI 助手：启用 API 原生工具调用（function calling / tool_use） */
+    val aiAssistantNativeToolsEnabled: Boolean = true,
+    /** AI 助手：启用提示词工具调用（XML/JSON 动作协议；关闭原生或端点不支持时使用） */
+    val aiAssistantPromptToolsEnabled: Boolean = true,
+    /** 启用 Prompt Caching（Claude `cache_control: ephemeral` 等），显著降低多步 Agent 延迟与费用 */
+    val promptCachingEnabled: Boolean = true,
+    /** OpenAI Responses API 多轮状态串联（使用 `previous_response_id`，关闭时为无状态传输） */
+    val openAiResponsesChainingEnabled: Boolean = false,
 ) {
     /** API Key 的脱敏显示（如 sk-****abcd） */
     fun maskedApiKey(): String {
@@ -184,6 +379,32 @@ data class AiConfig(
     fun normalizedBaseUri(): String {
         return baseUri.trim().trimEnd('/')
     }
+
+    /** 解析实际生效的协议格式（AUTO 时按供应商与 Base URI 推断）。 */
+    fun effectiveApiFormat(): AiApiFormat = when (apiFormat) {
+        AiApiFormat.AUTO -> inferApiFormat(provider, normalizedBaseUri())
+        else -> apiFormat
+    }
+
+    /** 当前配置是否应走 Anthropic Claude 原生 Messages API。 */
+    fun isClaudeNative(): Boolean = effectiveApiFormat() == AiApiFormat.ANTHROPIC
+
+    /** 当前配置是否应走 Google Gemini 原生 generateContent API。 */
+    fun isGeminiNative(): Boolean = effectiveApiFormat() == AiApiFormat.GEMINI_NATIVE
+
+    /** 当前激活的自定义预设（未选用自定义预设时为 null）。 */
+    fun activeCustomPreset(): AiProviderPreset? =
+        activePresetId.takeIf { it.isNotBlank() }?.let { id -> customPresets.firstOrNull { it.id == id } }
+
+    /** 生效的最大上下文窗口（tokens；0 或负数时返回 null）。 */
+    fun effectiveMaxContextTokens(): Int? = maxContextTokens.takeIf { it > 0 }
+
+    /** 合并后的可用模型列表（自定义/已保存模型优先，随后为当前模型与预设推荐）。 */
+    fun allAvailableModels(fetched: List<String> = emptyList()): List<String> =
+        (customModels + fetched + model + provider.presetModels)
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
 
     /** 向量化端点生效基地址（专用配置优先，否则复用全局）。 */
     fun effectiveEmbeddingBaseUri(): String =
@@ -213,7 +434,38 @@ data class AiConfig(
     /** 外部 MCP Server 是否已配置到可发起连接的状态 */
     fun hasAiSearchMcpConfig(): Boolean {
         val url = aiSearchMcpServerUrl.trim()
-        return aiSearchMcpEnabled && (url.startsWith("http://") || url.startsWith("https://"))
+        return (aiSearchMcpEnabled && (url.startsWith("http://") || url.startsWith("https://"))) ||
+            effectiveMcpServers(McpServerScope.AI_SEARCH).isNotEmpty()
+    }
+
+    /** 获取合并并去重后的有效 MCP Server 列表（兼容旧 `aiSearchMcp*` 单地址字段）。 */
+    fun effectiveMcpServers(scope: McpServerScope? = null): List<McpServerConfig> {
+        val list = ArrayList<McpServerConfig>()
+        list.addAll(mcpServers.filter { it.enabled })
+        val legacyUrl = aiSearchMcpServerUrl.trim()
+        if (aiSearchMcpEnabled && (legacyUrl.startsWith("http://") || legacyUrl.startsWith("https://"))) {
+            val dup = list.any { it.serverUrl.trim().equals(legacyUrl, ignoreCase = true) }
+            if (!dup) {
+                list.add(
+                    McpServerConfig(
+                        id = "legacy_search_mcp",
+                        name = "默认搜索 MCP",
+                        alias = "search_mcp",
+                        enabled = true,
+                        transport = McpTransportType.STREAMABLE_HTTP,
+                        serverUrl = legacyUrl,
+                        authToken = aiSearchMcpAuthToken.trim(),
+                        scope = McpServerScope.BOTH,
+                        description = "兼容旧配置挂载的外部 MCP 服务",
+                    ),
+                )
+            }
+        }
+        return if (scope == null) {
+            list.filter { it.isConfigured() }
+        } else {
+            list.filter { it.isConfigured() && (it.scope == McpServerScope.BOTH || it.scope == scope) }
+        }
     }
 
     /** 当前连接凭证是否具备发起在线/本地模型请求的基本条件 */
