@@ -286,7 +286,7 @@ class PluginRepositoryService(
         refresh()
     }
 
-    suspend fun refresh() = coroutineScope {
+    suspend fun refresh(forceFresh: Boolean = false) = coroutineScope {
         require(_state.value.networkEnabled) { "Repository networking is disabled" }
         if (!refreshMutex.tryLock()) return@coroutineScope
         refreshJob = currentCoroutineContext()[Job]
@@ -299,11 +299,12 @@ class PluginRepositoryService(
                         io.fetchCatalog(source.url)
                     } else {
                         // MIRROR 模式优先尝试镜像索引，失败后自动回退官方 v2 / v1；
-                        // GITHUB 模式保持原有 v2 → v1 行为。
+                        // 手动强制刷新时使用精确时间戳绕开 5 分钟分桶缓存。
+                        val cacheBustToken = if (forceFresh) currentTimeMillis() else currentTimeMillis() / 300_000L
                         val candidates = MirrorSourceConfig.pluginCatalogUrls(
                             officialUrl = DEFAULT_CATALOG_URL,
                             fallbackV1Url = V1_DEFAULT_CATALOG_URL,
-                            cacheBustToken = currentTimeMillis() / 300_000L,
+                            cacheBustToken = cacheBustToken,
                         )
                         var fetched: String? = null
                         var lastError: Exception? = null

@@ -13,7 +13,7 @@ class PluginRepository(
 ) {
     val state = service.state
     suspend fun load() = service.loadCached()
-    suspend fun refresh() = service.refresh()
+    suspend fun refresh(forceFresh: Boolean = false) = service.refresh(forceFresh)
     suspend fun install(entry: PluginCatalogEntry, replaceLocal: Boolean) {
         val previousTask = state.value.task
         try {

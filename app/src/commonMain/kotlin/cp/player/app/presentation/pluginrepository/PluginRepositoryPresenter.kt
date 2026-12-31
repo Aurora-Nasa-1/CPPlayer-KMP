@@ -43,7 +43,7 @@ class PluginRepositoryPresenter(
         }
     }
 
-    fun refresh() = launch { repository.refresh() }
+    fun refresh() = launch { repository.refresh(forceFresh = true) }
 
     fun reportError(failure: Exception) {
         error.value = failure.message ?: failure.toString()
