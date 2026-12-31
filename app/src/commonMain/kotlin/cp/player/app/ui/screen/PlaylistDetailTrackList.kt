@@ -134,7 +134,7 @@ internal fun TrackList(
     val withHero = !wide && !state.selectionMode
     val showInlineSearchBar = wide && isSearchActive
     val layoutKey = if (wide) "wide" else "narrow"
-    // 宽屏双栏右栏已包进抽屉台面，左右统一留 20dp 呼吸边距；窄屏同样保留页面水平边距。
+    // 宽屏与窄屏均保留页面水平边距。
     val trackListHorizontalStart = CpSpacing.pageHorizontal
     val drawerFirstItemTop = if (wide) 8.dp else if (withHero) 20.dp else 24.dp
     when {

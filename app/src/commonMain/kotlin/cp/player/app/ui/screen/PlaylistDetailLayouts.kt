@@ -183,7 +183,6 @@ internal fun PlaylistDetailLayout(
                         },
                         style = CpAppBarStyle.Small,
                         windowInsets = WindowInsets(0, 0, 0, 0),
-                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
 
@@ -213,17 +212,7 @@ internal fun PlaylistDetailLayout(
             }
         }
         Box(Modifier.fillMaxSize()) {
-            if (wide) {
-                TrackListDrawerSurface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 12.dp, end = 16.dp),
-                ) {
-                    trackListContent()
-                }
-            } else {
-                trackListContent()
-            }
+            trackListContent()
 
             TrackSelectionFloatingBar(
                 visible = state.selectionMode,

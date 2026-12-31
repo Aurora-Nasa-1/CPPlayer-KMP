@@ -187,7 +187,7 @@ class PlaylistDetailAdaptiveVisualTest {
             assertTrue(gap in 24f..64f, "操作区与第一首曲目间距异常 $gap")
         } else {
             assertTrue(bounds.all { it.right < first.left }, "宽屏操作应留在左栏 $bounds, $first")
-            assertEquals(24f, first.top - 64f, 1f, "宽屏首曲应位于抽屉顶边距、顶栏与列表上边距之后")
+            assertEquals(8f, first.top - 64f, 1f, "宽屏首曲与 64dp 顶栏之间应仅留列表上边距")
         }
         actions.first().performClick()
         actions.last().performClick()

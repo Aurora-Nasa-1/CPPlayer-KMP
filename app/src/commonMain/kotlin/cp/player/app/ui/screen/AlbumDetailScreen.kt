@@ -79,6 +79,7 @@ import cp.player.app.ui.component.CpSkeletonCaption
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.CpTopAppBar
 import cp.player.app.ui.component.CpTopBarActionButton
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive
@@ -127,7 +128,7 @@ import kotlinx.coroutines.launch
  *
  * 桌面展开态与歌单详情（`PlaylistDetailLayouts`）对齐为双栏：
  * 左栏居中大封面 + 标题与元信息药丸 + 双胶囊播放组 + M3E 表现性操作簇；
- * 右栏大圆角抽屉式歌曲容器（不显示「曲目」字样，仅保留轻量元数据行）。
+ * 右栏小顶栏 + 曲目列表。
  * 移动端与歌单详情（[PlaylistNarrowScaffold]）对齐：
  * `TwoRows` 可折叠顶栏（封面 / 标题 / 收藏状态 / 发行信息 + 伸缩搜索栏）+ 紧凑操作区 + 曲目列表。
  */
@@ -641,17 +642,18 @@ private fun AlbumDetailContent(
             },
             detailPane = {
                 when {
-                    state.loading && detail == null -> TrackListDrawerSurface(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 12.dp, end = 16.dp),
-                    ) {
+                    state.loading && detail == null -> Column(Modifier.fillMaxSize()) {
+                        CpTopAppBar(
+                            title = { CpText(s.album.tracks, maxLines = 1) },
+                            style = CpAppBarStyle.Small,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                        )
                         ScrollColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(
                                 start = CpSpacing.pageHorizontal,
                                 end = detailEndPadding,
-                                top = 24.dp,
+                                top = 8.dp,
                                 bottom = 96.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
@@ -667,61 +669,47 @@ private fun AlbumDetailContent(
                         onAction = { model.load(albumId, fallback) },
                     )
                     else -> Box(Modifier.fillMaxSize()) {
-                        TrackListDrawerSurface(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = 12.dp, end = 16.dp),
-                        ) {
-                            Column(Modifier.fillMaxSize()) {
-                                if (state.selectionMode) {
-                                    CpSelectionTopAppBar(
-                                        selectedCount = state.selectedIds.size,
-                                        onExitSelection = { model.exitSelection() },
-                                        windowInsets = WindowInsets(0, 0, 0, 0),
-                                    )
-                                } else {
-                                    // 专辑右栏不再展示「曲目」标题，仅保留轻量元数据行作为抽屉顶部呼吸区。
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        CpText(
-                                            text = trackListSubtitle,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
+                        Column(Modifier.fillMaxSize()) {
+                            if (state.selectionMode) {
+                                CpSelectionTopAppBar(
+                                    selectedCount = state.selectedIds.size,
+                                    onExitSelection = { model.exitSelection() },
+                                    windowInsets = WindowInsets(0, 0, 0, 0),
+                                )
+                            } else {
+                                CpTopAppBar(
+                                    title = { CpText(s.album.tracks, maxLines = 1) },
+                                    subtitle = { CpText(trackListSubtitle, maxLines = 1) },
+                                    style = CpAppBarStyle.Small,
+                                    windowInsets = WindowInsets(0, 0, 0, 0),
+                                )
+                            }
+                            LazyScrollColumn(
+                                state = detailListState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = CpSpacing.pageHorizontal,
+                                    end = detailEndPadding,
+                                    top = 8.dp,
+                                    bottom = 96.dp + safeSelectionExtra,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                                scrollbarBottomPadding = safeSelectionExtra,
+                            ) {
+                                if (isSearchActive) {
+                                    item(key = "album-search-bar") {
+                                        TrackListInlineSearchBar(
+                                            query = searchQuery,
+                                            onQueryChange = { searchQuery = it },
+                                            resultCount = filteredTracks.size,
+                                            onClose = toggleSearch,
+                                            hint = s.album.searchAlbum,
+                                            resultLabel = s.album.trackCount(filteredTracks.size),
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
                                         )
                                     }
                                 }
-                                LazyScrollColumn(
-                                    state = detailListState,
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    contentPadding = PaddingValues(
-                                        start = CpSpacing.pageHorizontal,
-                                        end = detailEndPadding,
-                                        top = 4.dp,
-                                        bottom = 96.dp + safeSelectionExtra,
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-                                    scrollbarBottomPadding = safeSelectionExtra,
-                                ) {
-                                    if (isSearchActive) {
-                                        item(key = "album-search-bar") {
-                                            TrackListInlineSearchBar(
-                                                query = searchQuery,
-                                                onQueryChange = { searchQuery = it },
-                                                resultCount = filteredTracks.size,
-                                                onClose = toggleSearch,
-                                                hint = s.album.searchAlbum,
-                                                resultLabel = s.album.trackCount(filteredTracks.size),
-                                                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                                            )
-                                        }
-                                    }
-                                    albumTrackRows(0.dp)
-                                }
+                                albumTrackRows(0.dp)
                             }
                         }
                         TrackSelectionFloatingBar(
