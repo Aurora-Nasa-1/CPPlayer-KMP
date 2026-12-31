@@ -29,7 +29,9 @@ interface NavigationStrings {
     val recentPlays: String
     val downloads: String
     val insights: String
+    val aiAssistant: String
     val messages: String
+    val scanQr: String
     val settings: String
     val account: String
 
@@ -99,7 +101,9 @@ object NavigationStringsZh : NavigationStrings {
     override val recentPlays = "最近播放"
     override val downloads = "下载管理"
     override val insights = "听歌统计"
+    override val aiAssistant = "AI 助手"
     override val messages = "消息"
+    override val scanQr = "扫一扫"
     override val settings = "设置"
     override val account = "账号"
 
@@ -167,7 +171,9 @@ object NavigationStringsEn : NavigationStrings {
     override val recentPlays = "Recently Played"
     override val downloads = "Downloads"
     override val insights = "Listening insights"
+    override val aiAssistant = "AI Assistant"
     override val messages = "Messages"
+    override val scanQr = "Scan QR code"
     override val settings = "Settings"
     override val account = "Account"
 

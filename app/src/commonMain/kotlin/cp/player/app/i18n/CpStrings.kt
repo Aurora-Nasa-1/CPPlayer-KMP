@@ -131,6 +131,9 @@ interface CpStrings {
     /** 诊断与健康页（`HealthScreen`）。 */
     val health: HealthStrings
 
+    /** 设备能力与播放链路页（`DeviceCapabilitiesScreen`）。 */
+    val deviceCapabilities: DeviceCapabilitiesStrings
+
     /** 一起听、私信、消息、评论。 */
     val social: SocialStrings
 
@@ -1376,6 +1379,8 @@ interface ShortcutStrings {
     val actionFocusGlobalSearchHint: String
     val actionOpenDownloads: String
     val actionOpenDownloadsHint: String
+    val actionOpenAiAssistant: String
+    val actionOpenAiAssistantHint: String
     val actionSwitchTab1: String
     val actionSwitchTab2: String
     val actionSwitchTab3: String
@@ -1469,7 +1474,22 @@ interface ExternalAccessStrings {
     val allowStreamNote: String
     val allowApi: String
     val allowApiNote: String
+    val allowRemoteControl: String
+    val allowRemoteControlNote: String
+    val allowMcp: String
+    val allowMcpNote: String
     val apiSwitchNote: String
+
+    // ---- MCP 外部 AI 助手 ----
+    val sectionMcp: String
+    val mcpEndpointLabel: String
+    val mcpCopyUrl: String
+    val mcpUrlCopied: String
+    val mcpCopyConfig: String
+    val mcpConfigCopied: String
+    val mcpConfigTitle: String
+    val mcpToolsNote: String
+    val mcpNeedRemoteControlNote: String
 
     // ---- 无线艺术画框 & OBS 舞台 ----
     val sectionStage: String
@@ -1600,6 +1620,20 @@ interface StandbyStrings {
     val pickerSearching: String
     val handoffToLabel: String
     val pickerHint: String
+    val pickerLocalSectionTitle: String
+    val pickerDlnaSectionTitle: String
+    val pickerHandoffSectionTitle: String
+    val pickerDlnaSearching: String
+    fun pickerDlnaDiscoveryFailed(error: String): String
+    val pickerDlnaCastLabel: String
+    val pickerDlnaStopCast: String
+    val pickerDlnaVolume: String
+    fun pickerDlnaNowCasting(device: String): String
+    val dlnaNoTrack: String
+    val dlnaUnplayableTrack: String
+    fun dlnaConnecting(device: String): String
+    fun dlnaCasting(device: String): String
+    fun dlnaFailed(device: String, reason: String): String
 }
 
 // ---------------------------------------------------------------------------
@@ -1793,6 +1827,43 @@ interface PlayerStrings {
     val lyricPosterSharedClipboard: String
     val lyricPosterShareFailed: String
     val lyricPosterShareUnsupported: String
+
+    // —— 歌词打轴工坊 ——
+    val lyricSync: String
+    val lyricSyncTitle: String
+    val lyricSyncOpenStudio: String
+    val lyricSyncEmptyAction: String
+    val lyricSyncTabPrepare: String
+    val lyricSyncTabSync: String
+    val lyricSyncTabExport: String
+    val lyricSyncModeLine: String
+    val lyricSyncModeWord: String
+    val lyricSyncModeSyllable: String
+    val lyricSyncTapStamp: String
+    val lyricSyncTapNext: String
+    val lyricSyncBackUndo: String
+    val lyricSyncStampEnd: String
+    val lyricSyncRelisten: String
+    val lyricSyncSmartFillAll: String
+    val lyricSyncSmartFillLine: String
+    val lyricSyncClearSmart: String
+    val lyricSyncLoadCurrent: String
+    val lyricSyncLoadCurrentPlain: String
+    val lyricSyncImportFile: String
+    val lyricSyncApplyToTrack: String
+    val lyricSyncExportFile: String
+    val lyricSyncCopyOutput: String
+    val lyricSyncCopied: String
+    val lyricSyncSavedFile: String
+    val lyricSyncSaveFileFailed: String
+    val lyricSyncApplied: String
+    val lyricSyncAppliedWithSidecar: String
+    val lyricSyncWriteSidecar: String
+    val lyricSyncNoTrack: String
+    val lyricSyncNoLines: String
+    val lyricSyncAllDone: String
+    fun lyricSyncProgress(timed: Int, total: Int): String
+    fun lyricSyncSmartFilled(count: Int): String
 
     // —— 相似歌曲 ——
     val similarSongs: String

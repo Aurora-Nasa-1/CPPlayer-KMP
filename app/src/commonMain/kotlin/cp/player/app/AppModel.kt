@@ -455,6 +455,13 @@ object AppModel {
         )
     }
 
+    private val dlnaController by lazy {
+        AppDlnaController(
+            backendProvider = ::backend,
+            scope = modelScope,
+        )
+    }
+
     // ============ 主题、语言与背景 ============
 
     val themeModeFlow: StateFlow<ThemeMode> get() = appearance.themeModePref.flow
@@ -900,6 +907,7 @@ object AppModel {
     fun setExposeStream(enabled: Boolean) = connectivity.setExposeStream(enabled)
     fun setExposeDataApi(enabled: Boolean) = connectivity.setExposeDataApi(enabled)
     fun setAllowRemoteControl(enabled: Boolean) = connectivity.setAllowRemoteControl(enabled)
+    fun setExposeMcp(enabled: Boolean) = connectivity.setExposeMcp(enabled)
     fun regenerateLocalServerToken(): String = connectivity.regenerateLocalServerToken()
     fun restoreLocalServer() = connectivity.restoreLocalServer()
 
@@ -1121,6 +1129,29 @@ object AppModel {
     val handoffStateFlow: StateFlow<HandoffState?> get() = lanSyncController.handoffStateFlow
     fun handoffTo(address: String, deviceName: String) = lanSyncController.handoffTo(address, deviceName)
     fun syncNow() = lanSyncController.syncNow()
+
+    // ============ DLNA 发送端（MediaRenderer 投屏） ============
+
+    val dlnaDevicesFlow: StateFlow<List<cp.player.core.dlna.DlnaDevice>>
+        get() = dlnaController.devicesFlow
+    val dlnaScanningFlow: StateFlow<Boolean>
+        get() = dlnaController.scanningFlow
+    val dlnaErrorFlow: StateFlow<String?>
+        get() = dlnaController.errorFlow
+    val dlnaActiveSessionFlow: StateFlow<cp.player.core.dlna.DlnaCastSession?>
+        get() = dlnaController.activeSessionFlow
+    internal val dlnaStatusStateFlow: StateFlow<AppDlnaController.DlnaCastUiState?>
+        get() = dlnaController.statusStateFlow
+
+    fun startDlnaDiscovery() = dlnaController.startDiscovery()
+    fun stopDlnaDiscovery() = dlnaController.stopDiscovery()
+    fun refreshDlnaDiscovery() = dlnaController.refreshDiscovery()
+    fun dlnaCastCurrentTo(device: cp.player.core.dlna.DlnaDevice) = dlnaController.castCurrentTrackTo(device)
+    fun dlnaTogglePlayPause() = dlnaController.togglePlayPause()
+    fun dlnaStopCasting() = dlnaController.stopCasting()
+    fun dlnaSeekTo(positionMs: Long) = dlnaController.seekTo(positionMs)
+    fun dlnaSetVolume(percent: Int) = dlnaController.setVolume(percent)
+    fun dlnaSetMute(muted: Boolean) = dlnaController.setMute(muted)
 
     // ============ Provider 管理 ============
 

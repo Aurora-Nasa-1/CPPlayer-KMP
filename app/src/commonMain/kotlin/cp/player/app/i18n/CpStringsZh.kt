@@ -1095,6 +1095,8 @@ object CpStringsZh : CpStrings {
         override val actionFocusGlobalSearchHint = "在桌面端直接聚焦窗口顶部搜索框（移动端跳转到搜索页）"
         override val actionOpenDownloads = "打开下载管理"
         override val actionOpenDownloadsHint = "回到主界面并打开下载管理"
+        override val actionOpenAiAssistant = "打开 AI 助手"
+        override val actionOpenAiAssistantHint = "回到主界面并打开 AI 助手工作台"
         override val actionSwitchTab1 = "切换到第 1 个标签页"
         override val actionSwitchTab2 = "切换到第 2 个标签页"
         override val actionSwitchTab3 = "切换到第 3 个标签页"
@@ -1200,8 +1202,23 @@ object CpStringsZh : CpStrings {
         override val allowStreamNote = "接收端按曲目拉流所需的 GET /stream"
         override val allowApi = "允许第三方读取音源数据"
         override val allowApiNote = "搜索、曲目与播放状态（/api/v1/…）；默认关闭，因为会扩大暴露面"
-        override val apiSwitchNote = "关闭「读取音源数据」后数据接口整体返回 403，" +
-            "但不影响接收端拉流。两个开关都即时生效，且都以本页顶部的总开关为前提。"
+        override val allowRemoteControl = "允许远程控制播放"
+        override val allowRemoteControlNote = "允许 REST 接口与外部 MCP 工具执行播放、暂停、切歌、调音量、跳转进度与队列操作"
+        override val allowMcp = "允许外部 AI 助手接入 (MCP)"
+        override val allowMcpNote = "提供 Streamable HTTP MCP 端点（POST /mcp），供 Claude、Cursor、Cherry Studio 等调用"
+        override val apiSwitchNote = "「读取音源数据」与「MCP」各自独立控制对应入口，写操作均受「允许远程控制播放」二次把关。" +
+            "全部开关即时生效，且都以本页顶部的总开关为前提。"
+
+        // ---- MCP 外部 AI 助手 ----
+        override val sectionMcp = "MCP 外部 AI 助手"
+        override val mcpEndpointLabel = "MCP 端点（Streamable HTTP）"
+        override val mcpCopyUrl = "复制端点"
+        override val mcpUrlCopied = "MCP 端点地址已复制"
+        override val mcpCopyConfig = "复制客户端配置"
+        override val mcpConfigCopied = "MCP 客户端 JSON 配置已复制"
+        override val mcpConfigTitle = "客户端配置片段（mcpServers）"
+        override val mcpToolsNote = "已提供 5 个只读工具（播放状态、歌词、搜索、曲目详情、音源列表）和 8 个播控工具（播放/暂停/切歌、点播/队列、进度跳转、音量、循环/随机、按队列下标播放）。"
+        override val mcpNeedRemoteControlNote = "当前未开启「允许远程控制播放」：外部 AI 助手目前只能查询状态与搜索音乐，无法控制播放。请在上方打开该开关。"
 
         // ---- 无线艺术画框 & OBS 舞台 ----
         override val sectionStage = "无线艺术画框 & OBS 舞台"
@@ -1331,6 +1348,20 @@ object CpStringsZh : CpStrings {
         override val handoffToLabel = "转移到这里"
         override val pickerHint = "点击即把当前播放（含整条队列）转移到该设备；" +
             "本机自动暂停、进度保留。转移前提：对方已登录同一音源。"
+        override val pickerLocalSectionTitle = "本机播放设备"
+        override val pickerDlnaSectionTitle = "DLNA 投屏设备"
+        override val pickerHandoffSectionTitle = "局域网 CPPlayer 设备"
+        override val pickerDlnaSearching = "正在搜索局域网内的 DLNA 音箱或电视…"
+        override fun pickerDlnaDiscoveryFailed(error: String) = "DLNA 搜索失败：$error"
+        override val pickerDlnaCastLabel = "投屏到这里"
+        override val pickerDlnaStopCast = "结束投屏"
+        override val pickerDlnaVolume = "音量"
+        override fun pickerDlnaNowCasting(device: String) = "正在投屏到 $device"
+        override val dlnaNoTrack = "当前没有可投屏的曲目"
+        override val dlnaUnplayableTrack = "当前曲目不支持 DLNA 投屏（可能为加密流或无法获取地址）"
+        override fun dlnaConnecting(device: String) = "正在连接到 $device…"
+        override fun dlnaCasting(device: String) = "已开始投屏到 $device"
+        override fun dlnaFailed(device: String, reason: String) = "投屏到 $device 失败：$reason"
     }
 
     override val player: PlayerStrings = object : PlayerStrings {
@@ -1517,6 +1548,42 @@ object CpStringsZh : CpStrings {
         override val lyricPosterSharedClipboard = "海报图片已复制到剪贴板，粘贴即可分享"
         override val lyricPosterShareFailed = "海报分享失败"
         override val lyricPosterShareUnsupported = "当前平台暂不支持图片分享，请使用保存"
+
+        override val lyricSync = "歌词打轴"
+        override val lyricSyncTitle = "歌词打轴工坊"
+        override val lyricSyncOpenStudio = "进入歌词打轴工坊"
+        override val lyricSyncEmptyAction = "自己打轴制作"
+        override val lyricSyncTabPrepare = "准备"
+        override val lyricSyncTabSync = "打轴"
+        override val lyricSyncTabExport = "预览导出"
+        override val lyricSyncModeLine = "逐行"
+        override val lyricSyncModeWord = "逐词"
+        override val lyricSyncModeSyllable = "音节"
+        override val lyricSyncTapStamp = "打点"
+        override val lyricSyncTapNext = "下一项"
+        override val lyricSyncBackUndo = "回退"
+        override val lyricSyncStampEnd = "收尾"
+        override val lyricSyncRelisten = "重听"
+        override val lyricSyncSmartFillAll = "智能逐字"
+        override val lyricSyncSmartFillLine = "智能补全本行"
+        override val lyricSyncClearSmart = "清除智能"
+        override val lyricSyncLoadCurrent = "载入当前歌词"
+        override val lyricSyncLoadCurrentPlain = "仅取文本"
+        override val lyricSyncImportFile = "导入文件"
+        override val lyricSyncApplyToTrack = "应用到当前歌曲"
+        override val lyricSyncExportFile = "导出文件"
+        override val lyricSyncCopyOutput = "复制文本"
+        override val lyricSyncCopied = "已复制到剪贴板"
+        override val lyricSyncSavedFile = "歌词文件已导出"
+        override val lyricSyncSaveFileFailed = "歌词文件导出失败"
+        override val lyricSyncApplied = "已应用到当前歌曲并持久化"
+        override val lyricSyncAppliedWithSidecar = "已应用并同步写入同名边车歌词"
+        override val lyricSyncWriteSidecar = "同时写入本地同名 .lrc 边车文件"
+        override val lyricSyncNoTrack = "请先播放一首歌曲后再进入歌词打轴"
+        override val lyricSyncNoLines = "先粘贴歌词、载入当前歌词或导入文件"
+        override val lyricSyncAllDone = "已全部打点完成！"
+        override fun lyricSyncProgress(timed: Int, total: Int) = "$timed / $total 行已打轴"
+        override fun lyricSyncSmartFilled(count: Int) = "已为 $count 行智能补全逐字时间"
 
         override val similarSongs = "相似歌曲"
         override fun similarCount(count: Int) = "$count 首相似好歌 · 点击即播"
@@ -1841,6 +1908,7 @@ object CpStringsZh : CpStrings {
     override val downloads = DownloadStringsZh
     override val insights = InsightStringsZh
     override val backup = BackupStringsZh
+    override val deviceCapabilities: DeviceCapabilitiesStrings = DeviceCapabilitiesStringsZh
     override val wall = WallStringsZh
     override val social = SocialStringsZh
     override val lyricsPlugin = LyricsPluginStringsZh

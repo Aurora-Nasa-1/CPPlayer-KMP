@@ -11,6 +11,7 @@ import cp.player.app.ui.component.LocalShellTopBarHost
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.screen.AboutScreen
 import cp.player.app.ui.screen.AccountScreen
+import cp.player.app.ui.screen.AiAssistantScreen
 import cp.player.app.ui.screen.AiSettingsScreen
 import cp.player.app.ui.screen.AlbumDetailScreen
 import cp.player.app.ui.screen.AlbumWallScreen
@@ -22,6 +23,7 @@ import cp.player.app.ui.screen.BackendErrorScreen
 import cp.player.app.ui.screen.BackupRestoreSettingsScreen
 import cp.player.app.ui.screen.ChatScreen
 import cp.player.app.ui.screen.CommentScreen
+import cp.player.app.ui.screen.DeviceCapabilitiesScreen
 import cp.player.app.ui.screen.DislikeListScreen
 import cp.player.app.ui.screen.DownloadsScreen
 import cp.player.app.ui.screen.DynamicScreen
@@ -38,6 +40,7 @@ import cp.player.app.ui.screen.LibrarySearchScreen
 import cp.player.app.ui.screen.ListenTogetherScreen
 import cp.player.app.ui.screen.LocalLibraryScreen
 import cp.player.app.ui.screen.LyricPushSettingsScreen
+import cp.player.app.ui.screen.LyricSyncStudioScreen
 import cp.player.app.ui.screen.LyricsPluginSettingsScreen
 import cp.player.app.ui.screen.MainScreen
 import cp.player.app.ui.screen.MessageNotifySettingsScreen
@@ -190,6 +193,7 @@ private fun RenderAppRoute(
         is AppRoute.RecentPlays -> RecentPlaysScreen(if (hasOuterChrome) (embedded || route.embedded) else false).Content()
         AppRoute.ScrobbleSettings -> ScrobbleSettingsScreen().Content()
         AppRoute.AudioEngineSettings -> AudioEngineSettingsScreen().Content()
+        AppRoute.DeviceCapabilities -> DeviceCapabilitiesScreen().Content()
         AppRoute.AudioEffectSettings -> AudioEffectSettingsScreen().Content()
         AppRoute.StorageSettings -> StorageSettingsScreen().Content()
         AppRoute.BackupRestoreSettings -> BackupRestoreSettingsScreen().Content()
@@ -210,6 +214,7 @@ private fun RenderAppRoute(
             route.schemas,
         ).Content()
         AppRoute.LyricsPluginSettings -> LyricsPluginSettingsScreen().Content()
+        AppRoute.LyricSyncStudio -> LyricSyncStudioScreen().Content()
         is AppRoute.MobilePlayerSettings -> MobilePlayerSettingsScreen(route.targetSettingId).Content()
         AppRoute.ListenTogether -> ListenTogetherScreen().Content()
         is AppRoute.Dynamic -> DynamicScreen(route.userId, route.userName, embedded = embedded).Content()
@@ -223,6 +228,11 @@ private fun RenderAppRoute(
         is AppRoute.AppearanceSettings -> AppearanceSettingsScreen(route.targetSettingId).Content()
         is AppRoute.PlaybackSettings -> PlaybackSettingsScreen(route.targetSettingId).Content()
         AppRoute.AiSettings -> AiSettingsScreen().Content()
+        is AppRoute.AiAssistant -> AiAssistantScreen(
+            initialPrompt = route.initialPrompt,
+            sessionId = route.sessionId,
+            embedded = embedded,
+        ).Content()
         AppRoute.ExternalAccessSettings -> ExternalAccessSettingsScreen().Content()
         AppRoute.LyricPushSettings -> LyricPushSettingsScreen().Content()
         AppRoute.StandbySettings -> StandbySettingsScreen().Content()

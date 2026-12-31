@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -417,6 +418,38 @@ private fun connectivityEntries(): List<SettingsEntry> = listOf(
             )
         },
         screen = { _ -> ExternalAccessSettingsScreen() },
+    ),
+    // 桌面 / 悬浮歌词（跨平台）：独立透明浮窗，桌面与 Android 共用本页配置。
+    SettingsEntry(
+        id = "floating_lyrics",
+        group = SettingsGroup.CONNECTIVITY,
+        titleOf = { s ->
+            if (s === cp.player.app.i18n.CpStringsEn) {
+                cp.player.app.i18n.FloatingLyricsStringsEn.entryTitle
+            } else {
+                cp.player.app.i18n.FloatingLyricsStringsZh.entryTitle
+            }
+        },
+        subtitleOf = { s ->
+            val fs = if (s === cp.player.app.i18n.CpStringsEn) {
+                cp.player.app.i18n.FloatingLyricsStringsEn
+            } else {
+                cp.player.app.i18n.FloatingLyricsStringsZh
+            }
+            if (cp.player.app.lyrics.floating.FloatingLyricsPlatformControl.isDesktopWindow) {
+                fs.entrySubtitleDesktop
+            } else {
+                fs.entrySubtitleAndroid
+            }
+        },
+        icon = Icons.Filled.Lyrics,
+        accent = SettingsAccent.SECONDARY,
+        keywords = listOf(
+            "桌面歌词", "悬浮歌词", "浮窗歌词", "歌词浮窗", "透明歌词", "鼠标穿透", "触摸穿透",
+            "锁定歌词", "逐字歌词", "卡拉ok", "desktop lyrics", "floating lyrics", "overlay lyrics",
+            "click through", "karaoke",
+        ),
+        screen = { _ -> FloatingLyricsSettingsScreen() },
     ),
     // 歌词投放与「外部访问」同族：都是「把本机正在发生的事交给别人」。
     // 区别只在出口 —— 那一页给的是 HTTP 接口，这一页给的是系统 UI 与歌词应用。

@@ -1155,6 +1155,8 @@ object CpStringsEn : CpStrings {
         override val actionFocusGlobalSearchHint = "Focuses the window title bar search box on desktop (or opens Search)"
         override val actionOpenDownloads = "Open downloads"
         override val actionOpenDownloadsHint = "Return to the main shell and open Downloads"
+        override val actionOpenAiAssistant = "Open AI assistant"
+        override val actionOpenAiAssistantHint = "Return to the main shell and open the AI assistant workspace"
         override val actionSwitchTab1 = "Switch to tab 1"
         override val actionSwitchTab2 = "Switch to tab 2"
         override val actionSwitchTab3 = "Switch to tab 3"
@@ -1268,10 +1270,30 @@ object CpStringsEn : CpStrings {
         override val allowApi = "Allow third parties to read source data"
         override val allowApiNote =
             "Search, tracks, and playback state (/api/v1/…). Off by default because it widens exposure"
+        override val allowRemoteControl = "Allow remote playback control"
+        override val allowRemoteControlNote =
+            "Allow REST endpoints and external MCP tools to play, pause, skip, seek, adjust volume, and manage the queue"
+        override val allowMcp = "Expose MCP server for external AI assistants"
+        override val allowMcpNote =
+            "Provide a Streamable HTTP MCP endpoint (POST /mcp) for Claude, Cursor, Cherry Studio, and other MCP clients"
         override val apiSwitchNote =
-            "Turning off \"read source data\" makes the whole data API return 403, but stream pulling " +
-                "keeps working. Both switches take effect immediately, and both rely on the switch " +
-                "at the top of this page."
+            "Source data API and MCP are toggled independently; write actions require \"Allow remote playback control\". " +
+                "All switches take effect immediately and rely on the master switch at the top of this page."
+
+        // ---- MCP for external AI assistants ----
+        override val sectionMcp = "MCP Server (External AI Assistants)"
+        override val mcpEndpointLabel = "MCP endpoint (Streamable HTTP)"
+        override val mcpCopyUrl = "Copy endpoint"
+        override val mcpUrlCopied = "MCP endpoint URL copied"
+        override val mcpCopyConfig = "Copy client config"
+        override val mcpConfigCopied = "MCP client JSON config copied"
+        override val mcpConfigTitle = "Client config snippet (mcpServers)"
+        override val mcpToolsNote =
+            "Provides 5 read-only tools (playback state, lyrics, search, track detail, providers) and " +
+                "8 control tools (play/pause/skip, play tracks/queue, seek, volume, repeat/shuffle, play at index)."
+        override val mcpNeedRemoteControlNote =
+            "\"Allow remote playback control\" is currently off: external AI assistants can inspect state and search music, " +
+                "but cannot control playback. Turn on the switch above to enable control."
 
         // ---- Wireless Stage & OBS Overlay ----
         override val sectionStage = "Wireless Stage & OBS Overlay"
@@ -1424,6 +1446,20 @@ object CpStringsEn : CpStrings {
             "Tap to move the current playback — including the whole queue — to that device. " +
                 "This device pauses and keeps its position. The other side must be signed in to the " +
                 "same music source."
+        override val pickerLocalSectionTitle = "This device output"
+        override val pickerDlnaSectionTitle = "DLNA devices"
+        override val pickerHandoffSectionTitle = "LAN CPPlayer devices"
+        override val pickerDlnaSearching = "Searching for DLNA speakers and TVs on the LAN…"
+        override fun pickerDlnaDiscoveryFailed(error: String) = "DLNA discovery failed: $error"
+        override val pickerDlnaCastLabel = "Cast here"
+        override val pickerDlnaStopCast = "Stop"
+        override val pickerDlnaVolume = "Volume"
+        override fun pickerDlnaNowCasting(device: String) = "Casting to $device"
+        override val dlnaNoTrack = "No track available to cast"
+        override val dlnaUnplayableTrack = "This track cannot be cast via DLNA (encrypted or unavailable URL)"
+        override fun dlnaConnecting(device: String) = "Connecting to $device…"
+        override fun dlnaCasting(device: String) = "Casting to $device"
+        override fun dlnaFailed(device: String, reason: String) = "Cast to $device failed: $reason"
     }
 
     override val player: PlayerStrings = object : PlayerStrings {
@@ -1611,6 +1647,42 @@ object CpStringsEn : CpStrings {
         override val lyricPosterSharedClipboard = "Poster copied to clipboard — paste to share"
         override val lyricPosterShareFailed = "Failed to share poster"
         override val lyricPosterShareUnsupported = "Image sharing isn't supported here — try saving instead"
+
+        override val lyricSync = "Lyric sync"
+        override val lyricSyncTitle = "Lyric Sync Studio"
+        override val lyricSyncOpenStudio = "Open Lyric Sync Studio"
+        override val lyricSyncEmptyAction = "Sync lyrics manually"
+        override val lyricSyncTabPrepare = "Prepare"
+        override val lyricSyncTabSync = "Sync"
+        override val lyricSyncTabExport = "Export"
+        override val lyricSyncModeLine = "Line"
+        override val lyricSyncModeWord = "Word"
+        override val lyricSyncModeSyllable = "Syllable"
+        override val lyricSyncTapStamp = "Stamp"
+        override val lyricSyncTapNext = "Next"
+        override val lyricSyncBackUndo = "Back"
+        override val lyricSyncStampEnd = "End"
+        override val lyricSyncRelisten = "Replay"
+        override val lyricSyncSmartFillAll = "Smart Words"
+        override val lyricSyncSmartFillLine = "Smart fill line"
+        override val lyricSyncClearSmart = "Clear smart"
+        override val lyricSyncLoadCurrent = "Load current"
+        override val lyricSyncLoadCurrentPlain = "Text only"
+        override val lyricSyncImportFile = "Import file"
+        override val lyricSyncApplyToTrack = "Apply to track"
+        override val lyricSyncExportFile = "Export file"
+        override val lyricSyncCopyOutput = "Copy"
+        override val lyricSyncCopied = "Copied to clipboard"
+        override val lyricSyncSavedFile = "Lyric file exported"
+        override val lyricSyncSaveFileFailed = "Failed to export lyric file"
+        override val lyricSyncApplied = "Applied and saved to track"
+        override val lyricSyncAppliedWithSidecar = "Applied and wrote sidecar .lrc file"
+        override val lyricSyncWriteSidecar = "Also write local sidecar .lrc file"
+        override val lyricSyncNoTrack = "Play a song before opening Lyric Sync Studio"
+        override val lyricSyncNoLines = "Paste lyrics, load current track lyrics, or import a file"
+        override val lyricSyncAllDone = "All items timed!"
+        override fun lyricSyncProgress(timed: Int, total: Int) = "$timed / $total lines synced"
+        override fun lyricSyncSmartFilled(count: Int) = "Smart-filled word timing for $count line(s)"
 
         override val similarSongs = "Similar songs"
         override fun similarCount(count: Int) = "$count similar tracks · tap to play"
@@ -1940,6 +2012,7 @@ object CpStringsEn : CpStrings {
     override val downloads = DownloadStringsEn
     override val insights = InsightStringsEn
     override val backup = BackupStringsEn
+    override val deviceCapabilities: DeviceCapabilitiesStrings = DeviceCapabilitiesStringsEn
     override val social = SocialStringsEn
     override val lyricsPlugin = LyricsPluginStringsEn
     override val pluginRepository = PluginRepositoryStringsEn

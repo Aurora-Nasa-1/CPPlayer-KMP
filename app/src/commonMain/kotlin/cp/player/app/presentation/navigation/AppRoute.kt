@@ -99,6 +99,9 @@ sealed interface AppRoute {
     /** 音频引擎设置 */
     data object AudioEngineSettings : AppRoute
 
+    /** 设备能力与实时播放链路（M3E） */
+    data object DeviceCapabilities : AppRoute
+
     /** 音效设置 */
     data object AudioEffectSettings : AppRoute
 
@@ -133,6 +136,9 @@ sealed interface AppRoute {
     /** 歌词插件设置 */
     data object LyricsPluginSettings : AppRoute
 
+    /** 歌词打轴工坊（LySy 风格 + 智能逐字融合） */
+    data object LyricSyncStudio : AppRoute
+
     /** 移动端播放器设置 */
     data class MobilePlayerSettings(val targetSettingId: String? = null) : AppRoute
 
@@ -159,6 +165,12 @@ sealed interface AppRoute {
 
     /** AI 设置 */
     data object AiSettings : AppRoute
+
+    /** 独立 AI 助手界面（支持即时问答与全能 Agent 循环） */
+    data class AiAssistant(
+        val initialPrompt: String = "",
+        val sessionId: String? = null,
+    ) : AppRoute
 
     /** 外部访问设置 */
     data object ExternalAccessSettings : AppRoute

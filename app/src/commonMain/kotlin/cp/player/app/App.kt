@@ -150,6 +150,7 @@ fun App(
         AppModel.syncSmartKaraokeLrc()
         AppModel.restoreLocalServer()
         AppModel.restoreLyricPush()
+        cp.player.app.lyrics.floating.FloatingLyricsController.ensureLoaded()
         AppModel.restoreAggressiveStandby()
         AppModel.restoreLanSync()
         AppModel.restoreLanVisibility()
@@ -448,6 +449,16 @@ fun App(
                         playerOverlay.closeImmediately()
                         navigator.popToMainShell()
                         cp.player.app.ui.util.DesktopShell.downloadsRequested = true
+                    }
+                }
+
+                val openAiAssistantFromShortcut = cp.player.app.ui.util.DesktopShell.openAiAssistantFromShortcut
+                LaunchedEffect(openAiAssistantFromShortcut) {
+                    if (openAiAssistantFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.openAiAssistantFromShortcut = false
+                        playerOverlay.closeImmediately()
+                        navigator.popToMainShell()
+                        cp.player.app.ui.util.DesktopShell.aiAssistantRequested = true
                     }
                 }
 
