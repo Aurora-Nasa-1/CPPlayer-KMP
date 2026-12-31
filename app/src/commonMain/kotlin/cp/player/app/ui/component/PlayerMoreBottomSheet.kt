@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +84,7 @@ fun PlayerMoreBottomSheet(
     onEditMetadata: (() -> Unit)? = null,
     onOpenSimilar: () -> Unit,
     onOpenLyricOffset: () -> Unit,
+    onOpenLyricSync: (() -> Unit)? = null,
     onDislike: () -> Unit,
     onListenTogether: () -> Unit,
     onHandoff: () -> Unit,
@@ -116,6 +118,7 @@ fun PlayerMoreBottomSheet(
             onEditMetadata = onEditMetadata,
             onOpenSimilar = onOpenSimilar,
             onOpenLyricOffset = onOpenLyricOffset,
+            onOpenLyricSync = onOpenLyricSync,
             onDislike = onDislike,
             onListenTogether = onListenTogether,
             onHandoff = onHandoff,
@@ -167,6 +170,7 @@ fun PlayerMoreContent(
     onEditMetadata: (() -> Unit)? = null,
     onOpenSimilar: () -> Unit,
     onOpenLyricOffset: () -> Unit,
+    onOpenLyricSync: (() -> Unit)? = null,
     onDislike: () -> Unit,
     onListenTogether: () -> Unit,
     onHandoff: () -> Unit,
@@ -480,6 +484,19 @@ fun PlayerMoreContent(
                                     },
                                 ),
                             )
+                            if (onOpenLyricSync != null) {
+                                add(
+                                    MoreListEntry(
+                                        label = s.player.lyricSync,
+                                        badge = "LySy",
+                                        icon = Icons.Rounded.TouchApp,
+                                        showChevron = true,
+                                        onClick = {
+                                            feedback.run(s.player.lyricSync, { onOpenLyricSync() }, true)
+                                        },
+                                    ),
+                                )
+                            }
                             add(
                                 MoreListEntry(
                                     label = s.player.lyricPoster,

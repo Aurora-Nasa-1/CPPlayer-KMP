@@ -155,6 +155,7 @@ internal fun ensureNotificationChannel(
     name: String,
     description: String,
     importance: Int,
+    lockscreenVisibility: Int? = null,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -165,6 +166,9 @@ internal fun ensureNotificationChannel(
         setShowBadge(false)
         setSound(null, null)
         enableVibration(false)
+        if (lockscreenVisibility != null) {
+            this.lockscreenVisibility = lockscreenVisibility
+        }
     }
     manager.createNotificationChannel(channel)
 }

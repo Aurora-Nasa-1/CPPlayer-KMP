@@ -576,19 +576,36 @@ fun SongMetadataEditorDialog(
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             CpText(
                                                 text = if (isZh) "歌词（LRC / TTML / 纯文本）" else "Lyrics (LRC / TTML / Text)",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.onSurface,
+                                                modifier = Modifier.weight(1f),
                                             )
                                             if (lyrics.isNotBlank()) {
                                                 CpText(
                                                     text = if (isZh) "${lyrics.length} 字" else "${lyrics.length} chars",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                            val nav = cp.player.app.ui.navigation.LocalAppNavigator.current
+                                            androidx.compose.material3.TextButton(
+                                                onClick = {
+                                                    onDismiss()
+                                                    nav.pushRoot(cp.player.app.presentation.navigation.AppRoute.LyricSyncStudio)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(28.dp),
+                                            ) {
+                                                CpText(
+                                                    text = s.player.lyricSync,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.primary,
                                                 )
                                             }
                                         }

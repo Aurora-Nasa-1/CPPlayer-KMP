@@ -121,4 +121,51 @@ actual fun rememberTextFileSaver(
     }
 }
 
+@Composable
+actual fun rememberLyricFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    return remember(onLoaded) {
+        {
+            val picked = DesktopFileDialog.openLyricFile("导入歌词文件")
+            if (picked == null) {
+                onLoaded(null)
+            } else {
+                scope.launch(Dispatchers.IO) {
+                    val content = cp.player.core.util.PlatformSupport.readTextFile(picked)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onLoaded(content)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+actual fun rememberLyricFileSaver(
+    fileName: String,
+    extension: String,
+    provideContent: () -> String,
+    onFinished: (saved: Boolean) -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    return remember(fileName, extension, provideContent, onFinished) {
+        {
+            val safeExt = extension.removePrefix(".").ifBlank { "lrc" }
+            val picked = DesktopFileDialog.saveLyricFile("导出歌词文件", fileName, safeExt)
+            if (picked == null) {
+                onFinished(false)
+            } else {
+                val chosen = if (picked.lowercase().endsWith(".$safeExt")) picked else "$picked.$safeExt"
+                scope.launch(Dispatchers.IO) {
+                    val ok = cp.player.core.util.PlatformSupport.writeTextFile(chosen, provideContent())
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onFinished(ok)
+                    }
+                }
+            }
+        }
+    }
+}
+
 actual fun deleteManagedCustomBackgroundFile(path: String?) = Unit

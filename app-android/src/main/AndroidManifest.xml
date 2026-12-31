@@ -57,6 +57,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Android 悬浮歌词（在其他应用上层显示可拖动、可穿透的歌词浮窗）。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 小米超级岛歌词：由 specialUse 类型的前台服务承载焦点通知（见下方 service 声明）。
          这是 normal 权限，系统自动授予，不会弹窗。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -137,6 +139,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Rendering the current lyric line inside the HyperOS Super Island while music plays" />
+        </service>
+
+        <!-- Android 悬浮歌词前台服务（见 AndroidFloatingLyricsService）。 -->
+        <service
+            android:name="cp.player.app.platform.floatinglyrics.AndroidFloatingLyricsService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displaying synchronized floating lyrics over other apps while music plays" />
         </service>
 
         <!--

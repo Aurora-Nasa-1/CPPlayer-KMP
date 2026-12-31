@@ -142,6 +142,7 @@ fun PlayerMoreSheets(
             onEditMetadata = { sheets.showMetadataEditor = true },
             onOpenSimilar = { sheets.showSimilarSongs = true },
             onOpenLyricOffset = { sheets.showLyricOffset = true },
+            onOpenLyricSync = { appNavigator.pushRoot(AppRoute.LyricSyncStudio) },
             // 一起听是**整页**体验（要盖住窗口含侧栏），所以走 pushRoot。
             onListenTogether = {
                 appNavigator.pushRoot(AppRoute.ListenTogether)
@@ -257,8 +258,13 @@ fun PlayerMoreSheets(
     }
 
     if (sheets.showLyricOffset) {
+        val appNavigator = LocalAppNavigator.current
         LyricOffsetDialog(
             track = track,
+            onOpenLyricSync = {
+                sheets.showLyricOffset = false
+                appNavigator.pushRoot(AppRoute.LyricSyncStudio)
+            },
             onDismiss = { sheets.showLyricOffset = false },
         )
     }

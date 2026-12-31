@@ -105,16 +105,30 @@ fun LyricContent(
             else -> s.player.lyricsIdle
         }
 
-        // 「没词」是用户最想换源的时刻：用完整的 M3E 空状态承接，而不是只留两行小字。
+        // 「没词」是用户最想换源或亲手打轴的时刻：用完整的 M3E 空状态承接。
         if (lyricState is LyricsState.NoLyrics) {
+            val nav = cp.player.app.ui.navigation.LocalAppNavigator.current
             Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                CpEmptyState(
-                    title = label,
-                    message = s.playback.lyricsSourceNote,
-                    icon = Icons.Filled.MusicNote,
-                    actionLabel = onChangeSource?.let { s.lyricsPlugin.changeSourceAction },
-                    onAction = onChangeSource,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    CpEmptyState(
+                        title = label,
+                        message = s.playback.lyricsSourceNote,
+                        icon = Icons.Filled.MusicNote,
+                        actionLabel = onChangeSource?.let { s.lyricsPlugin.changeSourceAction },
+                        onAction = onChangeSource,
+                    )
+                    if (state.currentTrack != null) {
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { nav.pushRoot(cp.player.app.presentation.navigation.AppRoute.LyricSyncStudio) },
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                        ) {
+                            CpText(s.player.lyricSyncEmptyAction)
+                        }
+                    }
+                }
             }
             return
         }

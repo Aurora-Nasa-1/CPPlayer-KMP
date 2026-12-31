@@ -19,6 +19,8 @@ internal object DesktopFileDialog {
     private const val IMAGE_FILTER_SPEC = "*.png;*.jpg;*.jpeg;*.webp;*.bmp"
     private const val TEXT_FILTER_NAME = "听歌记录 (*.jsonl;*.json;*.txt)"
     private const val TEXT_FILTER_SPEC = "*.jsonl;*.json;*.txt"
+    private const val LYRIC_FILTER_NAME = "歌词文件 (*.lrc;*.ttml;*.elrc;*.srt;*.json;*.txt)"
+    private const val LYRIC_FILTER_SPEC = "*.lrc;*.ttml;*.elrc;*.srt;*.json;*.txt"
     private const val IR_FILTER_NAME = "脉冲响应文件 (*.wav;*.irs;*.flac;*.aiff;*.aif;*.ogg;*.mp3;*.m4a)"
     private const val IR_FILTER_SPEC = "*.wav;*.irs;*.flac;*.aiff;*.aif;*.ogg;*.mp3;*.m4a"
 
@@ -63,6 +65,24 @@ internal object DesktopFileDialog {
         } else {
             external(ExternalKind.SAVE_FILE, title, defaultName, TEXT_FILTER_NAME, TEXT_FILTER_SPEC)
         }
+
+    fun openLyricFile(title: String): String? =
+        if (Win32CommonItemDialog.isSupported()) {
+            Win32CommonItemDialog.openFile(title, LYRIC_FILTER_NAME, LYRIC_FILTER_SPEC)
+        } else {
+            external(ExternalKind.OPEN_FILE, title, null, LYRIC_FILTER_NAME, LYRIC_FILTER_SPEC)
+        }
+
+    fun saveLyricFile(title: String, defaultName: String, extension: String): String? {
+        val safeExt = extension.removePrefix(".").ifBlank { "lrc" }
+        val filterName = "歌词文件 (*.$safeExt)"
+        val filterSpec = "*.$safeExt"
+        return if (Win32CommonItemDialog.isSupported()) {
+            Win32CommonItemDialog.saveFile(title, defaultName, filterName, filterSpec)
+        } else {
+            external(ExternalKind.SAVE_FILE, title, defaultName, filterName, filterSpec)
+        }
+    }
 
     fun saveImage(title: String, defaultName: String, extension: String): String? {
         val safeExtension = extension.removePrefix(".").ifBlank { "png" }

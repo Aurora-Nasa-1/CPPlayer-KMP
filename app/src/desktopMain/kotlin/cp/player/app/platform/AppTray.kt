@@ -184,14 +184,29 @@ internal fun AppTray(
                 if (checked) onShowWindow()
             },
         )
+        val floatingLyricsConfig by cp.player.app.lyrics.floating.FloatingLyricsController.configFlow.collectAsState()
+        val floatingStrings = cp.player.app.i18n.floatingLyricsStringsOf(language)
         CheckableItem(
             label = CpStrings.of(language).settings.lyricPushFloatingTitle,
             icon = Icons.Filled.Lyrics,
-            checked = cp.player.app.ui.component.DesktopLyricsOverlay.isVisible,
+            checked = floatingLyricsConfig.enabled,
             onCheckedChange = { checked ->
-                cp.player.app.ui.component.DesktopLyricsOverlay.setEnabled(checked)
+                cp.player.app.lyrics.floating.FloatingLyricsController.setEnabled(checked)
             },
         )
+        if (floatingLyricsConfig.enabled) {
+            CheckableItem(
+                label = if (floatingLyricsConfig.locked) floatingStrings.trayUnlock else floatingStrings.trayLock,
+                checked = floatingLyricsConfig.locked,
+                onCheckedChange = { checked ->
+                    cp.player.app.lyrics.floating.FloatingLyricsController.setLocked(checked)
+                },
+            )
+            Item(
+                label = floatingStrings.trayResetPos,
+                onClick = { cp.player.app.lyrics.floating.FloatingLyricsController.resetPosition() },
+            )
+        }
         val widgetVisible by cp.player.app.widget.DesktopWidgetState.isVisibleFlow.collectAsState()
         CheckableItem(
             label = CpStrings.of(language).appearance.desktopWidgetTitle,

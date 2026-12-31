@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import cp.player.core.music.TrackSummary
 fun LyricOffsetDialog(
     track: TrackSummary,
     onDismiss: () -> Unit,
+    onOpenLyricSync: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
     val isDark = LocalIsDarkTheme.current
@@ -235,6 +237,22 @@ fun LyricOffsetDialog(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
+
+                if (onOpenLyricSync != null) {
+                    FilledTonalButton(
+                        onClick = onOpenLyricSync,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TouchApp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        CpText(s.player.lyricSyncOpenStudio, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         },
         confirmButton = {

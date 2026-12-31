@@ -219,6 +219,10 @@ internal class AndroidLyricPusher(
     }
 
     override fun onFrame(frame: LyricPushFrame) {
+        // 独立悬浮歌词浮窗不依赖第三方 LyricPush 渠道总开关：只要用户开启了浮窗即持续喂帧。
+        if (cp.player.app.platform.floatinglyrics.AndroidFloatingLyricsBridge.isEnabled) {
+            cp.player.app.platform.floatinglyrics.AndroidFloatingLyricsBridge.onFrame(frame)
+        }
         if (!config.anyEnabled) return
 
         val track = frame.track
@@ -355,6 +359,7 @@ internal class AndroidLyricPusher(
 
 fun createAndroidLyricPusher(context: PlatformContext): LyricPusher {
     val android = context.androidContext() ?: return NoopLyricPusher
+    cp.player.app.platform.floatinglyrics.AndroidFloatingLyricsBridge.attachContext(android.applicationContext)
     return AndroidLyricPusher(android.applicationContext, LyricPushArtworkProviders.current())
 }
 

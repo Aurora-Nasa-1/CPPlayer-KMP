@@ -61,6 +61,19 @@ expect fun rememberTextFileSaver(
     onFinished: (saved: Boolean) -> Unit,
 ): () -> Unit
 
+/** 平台歌词文件选择器（支持 .lrc / .ttml / .elrc / .srt / .json / .txt）。 */
+@Composable
+expect fun rememberLyricFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit
+
+/** 平台歌词文件保存选择器：弹出保存对话框，写入 [provideContent] 返回的内容并回调 [onFinished]。 */
+@Composable
+expect fun rememberLyricFileSaver(
+    fileName: String,
+    extension: String,
+    provideContent: () -> String,
+    onFinished: (saved: Boolean) -> Unit,
+): () -> Unit
+
 /**
  * 清理平台托管的旧自定义背景缓存文件（如 Android 拷贝到私有目录的副本）；
  * 桌面端直接使用用户原始路径，不删除用户源文件。
