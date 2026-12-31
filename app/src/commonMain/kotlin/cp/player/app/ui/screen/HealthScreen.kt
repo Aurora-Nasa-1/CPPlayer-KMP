@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
@@ -72,6 +73,7 @@ import cp.player.app.diagnostics.DiagnosticItem
 import cp.player.app.diagnostics.DiagnosticStatus
 import cp.player.app.i18n.HealthStrings
 import cp.player.app.i18n.cpStrings
+import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpConfirmState
 import cp.player.app.ui.component.CpConnectedChoice
@@ -616,6 +618,8 @@ private fun TroubleshootingToolkitCard(
     onOpenRuntimeLogs: () -> Unit,
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val navigator = LocalAppNavigator.current
+    val capsStrings = cpStrings().deviceCapabilities
     val report by AppDiagnostics.report.collectAsState()
 
     ElevatedCard(
@@ -720,6 +724,13 @@ private fun TroubleshootingToolkitCard(
                     icon = Icons.Filled.Terminal,
                     label = s.openRuntimeLogsAction,
                     onClick = onOpenRuntimeLogs,
+                )
+
+                // 7. 设备能力与播放链路
+                HealthActionButton(
+                    icon = Icons.Filled.Memory,
+                    label = capsStrings.entryTitle,
+                    onClick = { navigator.push(AppRoute.DeviceCapabilities) },
                 )
             }
         }

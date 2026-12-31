@@ -3,6 +3,7 @@ package cp.player.app.ui.screen
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -165,6 +166,7 @@ class AudioEngineSettingsScreen : RoutePage {
                 showVipDialog = true
             },
             onOpenAudioEffect = { navigator.push(AppRoute.AudioEffectSettings) },
+            onOpenDeviceCapabilities = { navigator.push(AppRoute.DeviceCapabilities) },
             onOpenFlickHome = { openUrl("https://github.com/moss-apps/Flick") },
             onSelectDsdMode = AppModel::setFlickDsdMode,
             onToggleFfmpegEnabled = AppModel::setFfmpegEnabled,
@@ -241,6 +243,7 @@ internal fun AudioEngineSettingsContent(
     onToggleAndroidUsbAutoResume: (Boolean) -> Unit = {},
     onOpenVipDialog: () -> Unit,
     onOpenAudioEffect: () -> Unit,
+    onOpenDeviceCapabilities: () -> Unit = {},
     onOpenFlickHome: () -> Unit,
     onSelectDsdMode: (Int) -> Unit = {},
     onToggleFfmpegEnabled: (Boolean) -> Unit = {},
@@ -642,6 +645,22 @@ internal fun AudioEngineSettingsContent(
 
             SettingsSection(engine.sectionEffects) {
                 SettingsClickItem(
+                    title = s.deviceCapabilities.entryTitle,
+                    subtitle = s.deviceCapabilities.entrySubtitle,
+                    icon = Icons.Filled.Memory,
+                    index = 0,
+                    total = 2,
+                    onClick = onOpenDeviceCapabilities,
+                    trailingContent = {
+                        SettingsBadge(
+                            text = s.deviceCapabilities.entryBadge,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    },
+                    showChevron = true,
+                )
+                SettingsClickItem(
                     title = engine.openEffects,
                     subtitle = if (isAndroid) {
                         engine.effectsNoteAndroid
@@ -649,8 +668,8 @@ internal fun AudioEngineSettingsContent(
                         engine.effectsNoteDesktop
                     },
                     icon = Icons.Filled.Equalizer,
-                    index = 0,
-                    total = 1,
+                    index = 1,
+                    total = 2,
                     onClick = onOpenAudioEffect,
                     showChevron = true,
                 )

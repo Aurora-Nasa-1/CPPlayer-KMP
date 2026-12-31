@@ -671,6 +671,20 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
                 sectionOf = { it.player.listenTogether },
             )
             item(
+                id = "playback_device_capabilities",
+                titleOf = { it.deviceCapabilities.entryTitle },
+                subtitleOf = { it.deviceCapabilities.entrySubtitle },
+                keywords = listOf(
+                    "设备能力", "硬解", "硬件解码", "解码器", "播放链路", "信号路径", "输出路由",
+                    "offload", "mediacodec", "codec", "hardware decode", "decoder", "signal path",
+                    "device capabilities", "playback chain", "pcm float", "pro audio", "low latency",
+                    "bit-perfect", "flac", "dsd", "alac", "opus",
+                ),
+                sectionOf = {
+                    if (isAndroidPlatform()) it.playback.sectionAudioEngineAndroid else it.playback.sectionAudioOutputDesktop
+                },
+            )
+            item(
                 id = "playback_audio_effect",
                 titleOf = { it.audioEffect.screenTitle },
                 subtitleOf = { it.audioEffect.entrySubtitle },

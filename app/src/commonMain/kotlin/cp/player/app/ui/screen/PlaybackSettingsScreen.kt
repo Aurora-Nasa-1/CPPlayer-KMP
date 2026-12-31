@@ -342,6 +342,24 @@ class PlaybackSettingsScreen(
                     }
                     item { index, total ->
                         SettingsClickItem(
+                            title = s.deviceCapabilities.entryTitle,
+                            modifier = Modifier.settingsSearchTarget("playback_device_capabilities", targetSettingId),
+                            subtitle = s.deviceCapabilities.entrySubtitle,
+                            index = index,
+                            total = total,
+                            onClick = { navigator.push(AppRoute.DeviceCapabilities) },
+                            trailingContent = {
+                                SettingsBadge(
+                                    text = s.deviceCapabilities.entryBadge,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
+                            showChevron = true,
+                        )
+                    }
+                    item { index, total ->
+                        SettingsClickItem(
                             title = s.playback.dspSection,
                             // ⚠️ 不要写成「空间环绕」：引擎的 FX 只有「拉宽侧声道」（set_fx 的 width），
                             // 不是真正的环绕声。见 docs/dev/FLICK_ENGINE.md §2 能力矩阵。
