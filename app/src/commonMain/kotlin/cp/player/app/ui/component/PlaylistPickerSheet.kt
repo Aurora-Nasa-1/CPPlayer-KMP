@@ -43,12 +43,10 @@ import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.AppModel
 import cp.player.app.ui.component.LazyScrollColumn
-import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.BackendResult
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -135,9 +133,6 @@ fun PlaylistPickerRow(
 /** 拉取当前用户"自己创建"的歌单（对应旧项目 `!subscribed` 过滤）。 */
 internal suspend fun fetchOwnedPlaylists(): List<PlaylistSummary> {
     val result = runCatching { AppModel.musicRepository.getCurrentUserPlaylists() }.getOrNull()
-    if (result is BackendResult.Error) {
-        withContext(Dispatchers.Main) { UiEvents.notify(result.message) }
-    }
     val all = (result as? BackendResult.Success)?.data.orEmpty()
     var nickname = AppModel.userProfileFlow.value?.nickname
     if (nickname.isNullOrBlank()) {

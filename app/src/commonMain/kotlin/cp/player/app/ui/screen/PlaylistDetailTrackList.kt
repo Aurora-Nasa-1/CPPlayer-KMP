@@ -197,8 +197,11 @@ internal fun TrackList(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = { state.summary?.let { model.load(it, s, force = true) } }) {
-                        CpText(s.library.retry)
+                    val retryable = state.summary?.let { it.isRemote || it.isCloudDrive } == true
+                    if (retryable) {
+                        TextButton(onClick = { state.summary?.let { model.load(it, s, force = true) } }) {
+                            CpText(s.library.retry)
+                        }
                     }
                 }
             }

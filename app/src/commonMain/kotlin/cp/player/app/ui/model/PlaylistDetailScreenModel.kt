@@ -47,7 +47,8 @@ class PlaylistDetailScreenModel : ViewModel(), PlaylistDetailContract {
         tracks: List<TrackSummary>,
         loading: Boolean,
         force: Boolean,
-    ) = presenter.loadLocal(summary, tracks, loading, force)
+        error: String?,
+    ) = presenter.loadLocal(summary, tracks, loading, force, error)
 
     override fun checkDailyConverted(todayStr: String) = presenter.checkDailyConverted(todayStr)
 

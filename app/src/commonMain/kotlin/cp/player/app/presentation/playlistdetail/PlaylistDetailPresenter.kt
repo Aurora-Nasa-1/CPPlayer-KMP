@@ -53,6 +53,7 @@ interface PlaylistDetailContract : UiPresenter<PlaylistDetailUiState> {
         tracks: List<TrackSummary>,
         loading: Boolean = false,
         force: Boolean = false,
+        error: String? = null,
     )
     fun checkDailyConverted(todayStr: String)
     fun markDailyConverted()
@@ -498,6 +499,7 @@ class PlaylistDetailPresenter(
         tracks: List<TrackSummary>,
         loading: Boolean,
         force: Boolean,
+        error: String?,
     ) {
         if (!force && loadedPlaylistId == summary.resourceId) return
         // 让在途的 load() 结果作废（本方法直接整份替换曲目）。
@@ -511,6 +513,7 @@ class PlaylistDetailPresenter(
             summary = summary.copy(trackCount = distinct.size),
             tracks = distinct,
             loading = loading,
+            error = error,
             hasMore = false,
             nextOffset = distinct.size,
         )

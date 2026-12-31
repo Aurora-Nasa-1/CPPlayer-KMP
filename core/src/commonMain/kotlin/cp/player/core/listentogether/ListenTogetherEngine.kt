@@ -302,8 +302,8 @@ class ListenTogetherEngine(
         if (wasRunning) start()
     }
 
-    /** 手动刷新（进入房间页时调用，让页面立刻有数据而不是等一个轮询周期）。 */
-    suspend fun refresh() = refreshInternal()
+    /** 手动或进入页面时刷新（silent=true 时不把初始探测失败写入 error 弹窗提示）。 */
+    suspend fun refresh(silent: Boolean = false) = refreshInternal(silent = silent)
 
     /**
      * 建房。
@@ -465,15 +465,18 @@ class ListenTogetherEngine(
 
     // ======================== 内部：房间状态 ========================
 
-    private suspend fun refreshInternal() {
+    private suspend fun refreshInternal(silent: Boolean = false) {
         when (val r = backend.membership()) {
             is BackendResult.Success -> applyMembership(r.data)
             is BackendResult.Unsupported -> unsupported()
             // 轮询失败**不清空房间状态**：网络抖一下就把用户「踢出房间」是不可接受的。
-            // 只在从未拿到过房间时记一次错误。
+            // 仅非静默刷新且从未拿到过房间时记一次错误。
             is BackendResult.Error -> {
                 if (_state.value.room == null) {
-                    _state.value = _state.value.copy(loading = false, error = r.message)
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        error = if (silent) _state.value.error else r.message,
+                    )
                 }
             }
         }
@@ -517,7 +520,8 @@ class ListenTogetherEngine(
             supported = false,
             inRoom = false,
             room = null,
-            error = UnsupportedListenTogetherBackend.UNSUPPORTED_MESSAGE,
+            // 页面在 supported=false 时已有完整的内联不支持提示，不再通过 error 触发 Toast。
+            error = null,
         )
     }
 

@@ -79,10 +79,10 @@ class ListenTogetherScreen : RoutePage {
         val confirm = rememberConfirmState()
         val s = cpStrings()
 
-        // 进页面立刻刷一次，否则要等一个轮询周期，看起来像「页面是空的」。
+        // 进页面立刻静默刷一次，避免等一个轮询周期，也不在进入页面时弹失败 Toast。
         LaunchedEffect(Unit) {
             AppModel.listenTogether.start()
-            AppModel.listenTogether.refresh()
+            AppModel.listenTogether.refresh(silent = true)
         }
         LaunchedEffect(state.notice) {
             state.notice?.let {
