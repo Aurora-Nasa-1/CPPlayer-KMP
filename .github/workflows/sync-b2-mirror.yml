@@ -5,8 +5,8 @@ name: Sync Mirror Metadata & Binaries to Backblaze B2
 #   - app/releases-index.json                       （精简后的静态 Release 列表，已将资产链接改写到 CDN，TTL 120s）
 #   - app/app-update.json                           （更新公告与破坏性更新策略，TTL 120s）
 #   - app/releases/<tag>/<asset>                    （最近 N 个 Release 的安装包资产，长缓存 immutable）
-#   - plugins/v2/index.json                         （插件仓库索引，已将产物链接改写到 CDN，TTL 300s）
-#   - plugins/packages/<id>/<version>/<file>        （插件二进制包，长缓存 immutable）
+#   - plugins/v2/index.json                         （插件仓库索引，已将产物链接改写到 CDN，TTL 60s）
+#   - plugins/packages/<id>/<version>/<sha256-12>/<file> （含 sha256 时带哈希子目录防同版本覆盖；否则 <id>/<version>/<file>）
 #
 # 必填 GitHub Secrets：
 #   - B2_KEY_ID                  Backblaze B2 Application Key ID
@@ -34,9 +34,13 @@ on:
       - "remote-config/**"
       - "scripts/remote-config-tool.mjs"
       - ".github/workflows/sync-b2-mirror.yml"
+  repository_dispatch:
+    # 插件仓库（CPPlayer-Plugins-KMP）发布/更新索引后可主动触发同步
+    types:
+      - plugin-catalog-updated
   schedule:
-    # 每 6 小时同步一次插件仓库索引与新增插件包
-    - cron: "0 */6 * * *"
+    # 兜底每 2 小时同步一次插件仓库索引与新增插件包
+    - cron: "0 */2 * * *"
   workflow_call:
   workflow_dispatch:
     inputs:
@@ -188,23 +192,63 @@ jobs:
             rm -rf mirror-dist/remote-config
           fi
 
-          # 4. plugins/v2/index.json（优先 v2，不存在时回退 v1）
-          catalog_url="${PLUGIN_CATALOG_URL:-https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/v2/index.json}"
+          # 4. plugins/v2/index.json（默认源优先走 GitHub Contents API 绕开 raw CDN 5 分钟缓存，失败再回退 raw/v1）
+          default_catalog_url="https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/v2/index.json"
+          catalog_url="${PLUGIN_CATALOG_URL:-$default_catalog_url}"
           fallback_url="https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/index.json"
-          echo "Fetching plugin catalog from ${catalog_url}..."
-          if curl -fsSL --retry 3 --max-time 30 "$catalog_url" -o mirror-tmp/plugins-raw.json \
-             && jq -e . mirror-tmp/plugins-raw.json > /dev/null; then
-            echo "Plugin catalog v2 fetched."
-          elif curl -fsSL --retry 3 --max-time 30 "$fallback_url" -o mirror-tmp/plugins-raw.json \
-             && jq -e . mirror-tmp/plugins-raw.json > /dev/null; then
-            echo "Plugin catalog v2 unavailable, fell back to v1."
+          plugin_catalog_failed=0
+
+          append_cache_bust() {
+            local u="$1"
+            if [[ "$u" == *\?* ]]; then
+              echo "${u}&t=$(date +%s)"
+            else
+              echo "${u}?t=$(date +%s)"
+            fi
+          }
+
+          fetch_catalog_json() {
+            local url="$1"
+            local out="$2"
+            local busted
+            busted="$(append_cache_bust "$url")"
+            if curl -fsSL -H "Cache-Control: no-cache" --retry 3 --max-time 30 "$busted" -o "$out" \
+               && jq -e 'type == "object" and ((.plugins | type) == "array")' "$out" > /dev/null; then
+              return 0
+            fi
+            rm -f "$out"
+            return 1
+          }
+
+          fetch_github_api_catalog() {
+            local api_path="$1"
+            local out="$2"
+            if gh api -H "Accept: application/vnd.github.raw+json" "$api_path" > "$out" \
+               && jq -e 'type == "object" and ((.plugins | type) == "array")' "$out" > /dev/null; then
+              return 0
+            fi
+            rm -f "$out"
+            return 1
+          }
+
+          echo "Fetching plugin catalog (configured=${catalog_url})..."
+          if [[ -z "${PLUGIN_CATALOG_URL:-}" ]] && fetch_github_api_catalog "repos/Aurora-Nasa-1/CPPlayer-Plugins-KMP/contents/v2/index.json?ref=main" mirror-tmp/plugins-raw.json; then
+            echo "Plugin catalog v2 fetched via GitHub Contents API (no raw CDN cache)."
+          elif fetch_catalog_json "$catalog_url" mirror-tmp/plugins-raw.json; then
+            echo "Plugin catalog fetched from ${catalog_url}."
+          elif [[ -z "${PLUGIN_CATALOG_URL:-}" ]] && fetch_github_api_catalog "repos/Aurora-Nasa-1/CPPlayer-Plugins-KMP/contents/index.json?ref=main" mirror-tmp/plugins-raw.json; then
+            echo "Plugin catalog v2 unavailable, fell back to v1 via GitHub Contents API."
+          elif fetch_catalog_json "$fallback_url" mirror-tmp/plugins-raw.json; then
+            echo "Plugin catalog v2 unavailable, fell back to v1 raw URL."
           else
-            echo "::warning::无法获取有效的插件仓库索引 JSON，跳过本次 plugins/v2/index.json 同步。"
+            echo "::warning::无法获取有效的插件仓库索引 JSON，保留 B2 旧索引并在其余资产同步完成后报错。"
             rm -f mirror-tmp/plugins-raw.json
+            plugin_catalog_failed=1
           fi
 
           # 5. 增量同步二进制资产到 B2 + 精简/改写索引中的下载 URL 为 CDN 地址
           python3 - <<'PY'
+          import hashlib
           import json
           import mimetypes
           import os
@@ -278,6 +322,13 @@ jobs:
                   return fallback
               guessed, _ = mimetypes.guess_type(filename)
               return guessed or "application/octet-stream"
+
+          def file_sha256(path: Path) -> str:
+              digest = hashlib.sha256()
+              with open(path, "rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
 
           # ---------- 处理 app/releases-index.json 与 Release 安装包 ----------
           raw_releases_path = tmp_dir / "releases-raw.json"
@@ -370,7 +421,12 @@ jobs:
                               file_name = Path(urllib.parse.unquote(parsed_path)).name
                               if not file_name:
                                   continue
-                              rel_key = f"plugins/packages/{plugin_id}/{version}/{file_name}"
+                              expected_sha = str(artifact.get("sha256") or "").strip().lower()
+                              has_sha = bool(re.fullmatch(r"[0-9a-f]{64}", expected_sha))
+                              if has_sha:
+                                  rel_key = f"plugins/packages/{plugin_id}/{version}/{expected_sha[:12]}/{file_name}"
+                              else:
+                                  rel_key = f"plugins/packages/{plugin_id}/{version}/{file_name}"
                               if b2_exists(rel_key):
                                   artifact["url"] = cdn_url(rel_key)
                                   skipped_plugins += 1
@@ -378,6 +434,15 @@ jobs:
                                   dest = tmp_dir / f"plugin-{plugin_id}-{version}-{a_idx}-{safe_seg(file_name)}"
                                   print(f"Mirroring plugin artifact: {plugin_id}@{version}/{file_name} -> {rel_key}")
                                   if download_url(orig_url, dest):
+                                      if has_sha:
+                                          actual_sha = file_sha256(dest)
+                                          if actual_sha != expected_sha:
+                                              print(
+                                                  f"::warning::SHA-256 mismatch for {plugin_id}@{version}/{file_name}: "
+                                                  f"expected {expected_sha}, got {actual_sha}; skipping CDN upload."
+                                              )
+                                              dest.unlink(missing_ok=True)
+                                              continue
                                       upload_file(
                                           dest,
                                           rel_key,
@@ -387,6 +452,8 @@ jobs:
                                       dest.unlink(missing_ok=True)
                                       artifact["url"] = cdn_url(rel_key)
                                       uploaded_plugins += 1
+              else:
+                  print("::warning::插件仓库索引不是 schemaVersion=2，本次仅上传索引 JSON，未镜像二进制包。")
 
               out_plugins = Path("mirror-dist/plugins/v2/index.json")
               out_plugins.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -398,7 +465,7 @@ jobs:
               (Path("mirror-dist/app/releases-index.json"), "app/releases-index.json", "public, max-age=120"),
               (Path("mirror-dist/app/app-update.json"), "app/app-update.json", "public, max-age=120"),
               (Path("mirror-dist/remote-config/v1/config.json"), "remote-config/v1/config.json", "public, max-age=60"),
-              (Path("mirror-dist/plugins/v2/index.json"), "plugins/v2/index.json", "public, max-age=300"),
+              (Path("mirror-dist/plugins/v2/index.json"), "plugins/v2/index.json", "public, max-age=60"),
           ]
           for local_path, rel_key, cache_control in json_targets:
               if local_path.exists():
@@ -407,3 +474,8 @@ jobs:
 
           print("Backblaze B2 mirror sync completed.")
           PY
+
+          if [[ "$plugin_catalog_failed" == "1" ]]; then
+            echo "::error::插件仓库索引拉取失败，其余镜像资产已完成同步；请检查插件仓库可访问性或 PLUGIN_CATALOG_URL 配置。"
+            exit 1
+          fi
