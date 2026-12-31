@@ -216,10 +216,10 @@ class MainScreen : RoutePage {
             )
         }
 
-        // 聊天 / 消息面板打开会话时，根层迷你播放器让位给底部输入栏。
+        // 聊天 / 消息面板 / AI 助手打开时，根层迷你播放器让位给底部输入栏。
         LaunchedEffect(messagesChatOpen, activeRoute) {
             DesktopShell.miniPlayerBlockedByChat =
-                messagesChatOpen || activeRoute is AppRoute.Chat
+                messagesChatOpen || activeRoute is AppRoute.Chat || activeRoute is AppRoute.AiAssistant
         }
         // 把内容区栈顶路由发布给根层：MiniPlayer 的可见性判定在 `App.kt`，它只看得到根栈，
         // 而聊天 / 视频 / 重看引导这些页是推进内容区栈的（见 `contentTopRoute` 的 KDoc）。
@@ -353,7 +353,8 @@ class MainScreen : RoutePage {
         // 两级不一致。这里在设置目的地内显式请求底栏退出，让一级根页与二级页统一为「设置内无底栏」；
         // 离开设置（根页返回 / 系统返回经 destinationHistory 回上一个主 Tab）后底栏照常出现。
         val inSettingsDestination = mainNav.currentDestination is MainDestination.Settings
-        val bottomBarExitRequested = routeOnTop || inSettingsDestination
+        val inAiAssistantDestination = mainNav.currentDestination is MainDestination.AiAssistant
+        val bottomBarExitRequested = routeOnTop || inSettingsDestination || inAiAssistantDestination
         SideEffect {
             DesktopShell.pageTitle = pageTitle
             DesktopShell.pageCanGoBack = mainNav.canGoBack

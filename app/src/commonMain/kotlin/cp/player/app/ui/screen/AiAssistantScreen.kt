@@ -22,12 +22,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +49,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -65,17 +72,17 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.TopBarAction
+import cp.player.app.ui.component.assistant.AskUserQuestionCard
 import cp.player.app.ui.component.assistant.AssistantApprovalCard
 import cp.player.app.ui.component.assistant.AssistantComposerBar
+import cp.player.app.platform.rememberDirectoryPicker
 import cp.player.app.ui.component.assistant.AssistantContextInspector
 import cp.player.app.ui.component.assistant.AssistantMarkdown
 import cp.player.app.ui.component.assistant.AssistantSessionListPane
 import cp.player.app.ui.component.assistant.AssistantWelcomeView
 import cp.player.app.ui.component.assistant.ChoicePromptCard
 import cp.player.app.ui.component.assistant.InlineA2uiBlock
-import cp.player.app.ui.component.assistant.ReasoningAccordion
-import cp.player.app.ui.component.assistant.TodoPlanCard
-import cp.player.app.ui.component.assistant.ToolTraceTimeline
+import cp.player.app.ui.component.assistant.WorkStepsAccordion
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.util.UiEvents
@@ -108,11 +115,24 @@ class AiAssistantScreen(
         val clipboard = LocalClipboardManager.current
 
         var input by remember { mutableStateOf(initialPrompt) }
-        var showInspector by remember { mutableStateOf(isExpanded) }
+        var showInspector by remember { mutableStateOf(false) }
         var showMobileProfileSheet by remember { mutableStateOf(false) }
         var showDesktopHistory by remember { mutableStateOf(true) }
         val drawerState = rememberDrawerState(DrawerValue.Closed)
         val listState = rememberLazyListState()
+        val pickWorkspaceDir = rememberDirectoryPicker { dir ->
+            if (!dir.isNullOrBlank()) {
+                controller.attachExternalDirectory(dir)
+                UiEvents.notify("已挂载工作区：${dir.substringAfterLast('/').substringAfterLast('\\')}")
+            }
+        }
+
+        DisposableEffect(Unit) {
+            cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat = true
+            onDispose {
+                cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat = false
+            }
+        }
 
         SideEffect {
             controller.bindHost(
@@ -137,7 +157,7 @@ class AiAssistantScreen(
         // 流式输出时自动保持底部可见
         val lastContentLen = state.messages.lastOrNull()?.content?.length ?: 0
         val lastToolCount = state.messages.lastOrNull()?.toolCalls?.size ?: 0
-        LaunchedEffect(state.messages.size, lastContentLen, lastToolCount, state.pendingApproval) {
+        LaunchedEffect(state.messages.size, lastContentLen, lastToolCount, state.pendingApproval, state.pendingQuestion) {
             if (state.messages.isNotEmpty()) {
                 runCatching { listState.animateScrollToItem(state.messages.lastIndex) }
             }
@@ -186,12 +206,93 @@ class AiAssistantScreen(
                     }
                 }
 
+                val activePersonaName = if (state.profile.persona == cp.player.app.ai.assistant.AssistantPersonaPreset.CUSTOM) {
+                    state.profile.customPersonaName.ifBlank { "助手" }
+                } else {
+                    state.profile.persona.defaultCallName
+                }
+                // 简洁内联控制条：历史 / 新对话 / 当前人设胶囊（不再堆在顶栏）
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (isExpanded) showDesktopHistory = !showDesktopHistory
+                            else scope.launch { drawerState.open() }
+                        },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.Rounded.History, contentDescription = "历史会话", modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        text = state.activeSessionTitle.ifBlank { "新对话" },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!state.activeWorkspaceRoot.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text(
+                                    text = state.workspaceLabel.ifBlank { "工作区" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                )
+                                IconButton(
+                                    onClick = { controller.bindSessionWorkspace(null) },
+                                    modifier = Modifier.size(18.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Close, "解绑工作区", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (showInspector || showMobileProfileSheet) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        onClick = {
+                            if (isExpanded) showInspector = !showInspector
+                            else showMobileProfileSheet = true
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Rounded.Tune, null, Modifier.size(14.dp))
+                            Text(activePersonaName, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    IconButton(
+                        onClick = { controller.createNewSession() },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "新对话", modifier = Modifier.size(20.dp))
+                    }
+                }
                 if (state.isRunning) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
                 if (state.messages.isEmpty()) {
                     AssistantWelcomeView(
+                        personaName = activePersonaName,
                         onPickPrompt = { prompt, mode ->
                             mode?.let(controller::setMode)
                             submit(prompt)
@@ -213,9 +314,19 @@ class AiAssistantScreen(
                                     isRunning = state.isRunning,
                                     onCopy = {
                                         clipboard.setText(AnnotatedString(msg.content))
-                                        UiEvents.notify("已复制回复")
+                                        UiEvents.notify("已复制内容")
                                     },
                                     onRegenerate = controller::regenerateLastResponse,
+                                    onFork = {
+                                        controller.forkSessionFromMessage(msg.id)
+                                        UiEvents.notify("已分叉到新会话")
+                                    },
+                                    onEditUser = { newText, resend ->
+                                        controller.editUserMessage(msg.id, newText, resend = resend)
+                                    },
+                                    onEditAssistant = { newText ->
+                                        controller.editAssistantMessage(msg.id, newText)
+                                    },
                                     onUndo = { callId, undoId -> controller.undoToolAction(msg.id, callId, undoId) },
                                     onPickChoice = { choice -> submit(choice) },
                                     onFollowUpPrompt = { prompt -> submit(prompt) },
@@ -226,6 +337,14 @@ class AiAssistantScreen(
                                     AssistantApprovalCard(
                                         approval = approval,
                                         onDecision = controller::resolveApproval,
+                                    )
+                                }
+                            }
+                            state.pendingQuestion?.let { question ->
+                                item(key = "question_${question.callId}") {
+                                    AskUserQuestionCard(
+                                        pending = question,
+                                        onAnswer = controller::resolveQuestion,
                                     )
                                 }
                             }
@@ -246,6 +365,14 @@ class AiAssistantScreen(
                     onSend = { submit() },
                     onStop = controller::stopGeneration,
                     onContinue = controller::continuePausedTask,
+                    availableSkills = state.availableSkills,
+                    onPickExternalDirectory = pickWorkspaceDir,
+                    onAttachSkill = controller::attachSkillChip,
+                    reasoningEffort = aiConfig.reasoningEffort,
+                    onReasoningEffortChange = { effort ->
+                        AiConfigManager.instance.setReasoningEffort(effort)
+                        UiEvents.notify("推理强度已切为：${effort.displayName}")
+                    },
                 )
             }
         }
@@ -254,17 +381,27 @@ class AiAssistantScreen(
             AssistantSessionListPane(
                 sessions = state.sessions,
                 activeSessionId = state.activeSessionId,
+                knownWorkspaces = state.knownWorkspaces,
                 onSelect = {
                     controller.selectSession(it)
                     scope.launch { drawerState.close() }
                 },
                 onNewSession = {
-                    controller.createNewSession()
+                    controller.createNewSession(workspaceRoot = null)
                     scope.launch { drawerState.close() }
                 },
+                onNewWorkspaceSession = { ws ->
+                    controller.createNewSession(workspaceRoot = ws)
+                    scope.launch { drawerState.close() }
+                },
+                onPickWorkspace = pickWorkspaceDir,
                 onTogglePin = controller::togglePinSession,
                 onDelete = controller::deleteSession,
                 onClearAll = controller::clearAllSessions,
+                onOpenAiSettings = {
+                    scope.launch { drawerState.close() }
+                    navigator.push(AppRoute.AiSettings)
+                },
             )
         }
 
@@ -311,45 +448,9 @@ class AiAssistantScreen(
 
         val scaffoldContent: @Composable () -> Unit = {
             CpRouteScaffold(
-                title = state.activeSessionTitle.ifBlank { "AI 助手" },
+                title = "AI 助手",
                 onBack = if (embedded) null else ({ navigator.pop() }),
                 embedded = embedded,
-                topBarActions = buildList {
-                    add(
-                        TopBarAction(
-                            icon = { Icon(Icons.Rounded.History, contentDescription = "历史会话") },
-                            label = "历史会话",
-                            onClick = {
-                                if (isExpanded) showDesktopHistory = !showDesktopHistory
-                                else scope.launch { drawerState.open() }
-                            },
-                        ),
-                    )
-                    add(
-                        TopBarAction(
-                            icon = { Icon(Icons.Rounded.Add, contentDescription = "新对话") },
-                            label = "新对话",
-                            onClick = { controller.createNewSession() },
-                        ),
-                    )
-                    add(
-                        TopBarAction(
-                            icon = { Icon(Icons.Rounded.Tune, contentDescription = "人设与上下文") },
-                            label = "人设与上下文",
-                            onClick = {
-                                if (isExpanded) showInspector = !showInspector
-                                else showMobileProfileSheet = true
-                            },
-                        ),
-                    )
-                    add(
-                        TopBarAction(
-                            icon = { Icon(Icons.Rounded.Settings, contentDescription = "AI 设置") },
-                            label = "AI 设置",
-                            onClick = { navigator.push(AppRoute.AiSettings) },
-                        ),
-                    )
-                },
             ) { pageModifier ->
                 contentWithChrome(pageModifier)
             }
@@ -401,67 +502,151 @@ private fun AssistantMessageRow(
     isRunning: Boolean,
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
+    onFork: () -> Unit,
+    onEditUser: (newText: String, resend: Boolean) -> Unit,
+    onEditAssistant: (newText: String) -> Unit,
     onUndo: (callId: String, undoId: String) -> Unit,
     onPickChoice: (String) -> Unit,
     onFollowUpPrompt: (String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    var isEditing by remember(message.id) { mutableStateOf(false) }
+    var draftText by remember(message.id, message.content) { mutableStateOf(message.content) }
+
     if (message.role == AssistantMessageRole.USER) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
-                color = cs.primaryContainer,
-                modifier = Modifier.widthIn(max = 620.dp),
-            ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (message.contextChips.isNotEmpty()) {
+            if (isEditing) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        value = draftText,
+                        onValueChange = { draftText = it },
+                        minLines = 2,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { isEditing = false; draftText = message.content }) { Text("取消") }
+                        TextButton(
+                            enabled = draftText.isNotBlank(),
+                            onClick = {
+                                isEditing = false
+                                onEditUser(draftText, false)
+                            },
+                        ) { Text("仅保存") }
+                        Button(
+                            enabled = draftText.isNotBlank() && !isRunning,
+                            onClick = {
+                                isEditing = false
+                                onEditUser(draftText, true)
+                            },
+                        ) { Text("保存并重发") }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.widthIn(max = 620.dp),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (message.contextChips.isNotEmpty()) {
+                            Text(
+                                text = message.contextChips.joinToString("  ") { "@${it.label}" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onPrimaryContainer.copy(alpha = 0.78f),
+                            )
+                        }
                         Text(
-                            text = message.contextChips.joinToString("  ") { "@${it.label}" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cs.onPrimaryContainer.copy(alpha = 0.78f),
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onPrimaryContainer,
                         )
                     }
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onPrimaryContainer,
-                    )
+                }
+                if (!isRunning) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (message.isEdited) {
+                            Text("已编辑", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant.copy(alpha = 0.6f))
+                        }
+                        IconButton(onClick = { draftText = message.content; isEditing = true }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.Edit, "修改消息", Modifier.size(13.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.7f))
+                        }
+                        IconButton(onClick = onFork, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.CallSplit, "从此分叉", Modifier.size(13.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.7f))
+                        }
+                    }
                 }
             }
         }
     } else {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ReasoningAccordion(reasoning = message.reasoning, isStreaming = message.isStreaming)
-            if (message.planItems.isNotEmpty()) {
-                TodoPlanCard(items = message.planItems)
-            }
-            if (message.toolCalls.isNotEmpty()) {
-                ToolTraceTimeline(calls = message.toolCalls, onUndo = onUndo)
-            }
-            if (message.content.isNotBlank() || message.isStreaming) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
-                    color = if (message.isError) cs.errorContainer.copy(alpha = 0.65f) else cs.surfaceContainer,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        if (message.content.isBlank() && message.isStreaming) {
-                            Text(
-                                text = "正在生成回复…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cs.onSurfaceVariant,
-                            )
-                        } else {
+            WorkStepsAccordion(
+                reasoning = message.reasoning,
+                toolCalls = message.toolCalls,
+                planItems = message.planItems,
+                startedAtMs = message.startedAtMs.takeIf { it > 0L } ?: message.createdAtMs,
+                completedAtMs = message.completedAtMs,
+                isStreaming = message.isStreaming,
+                onUndo = onUndo,
+            )
+            if (isEditing) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = draftText,
+                        onValueChange = { draftText = it },
+                        minLines = 3,
+                        maxLines = 14,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { isEditing = false; draftText = message.content }) { Text("取消") }
+                        Button(
+                            onClick = {
+                                isEditing = false
+                                onEditAssistant(draftText)
+                            },
+                        ) { Text("保存") }
+                    }
+                }
+            } else if (message.content.isNotBlank() || message.isStreaming) {
+                if (message.isError) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.errorContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                             AssistantMarkdown(markdown = message.content)
                         }
                     }
+                } else if (message.content.isBlank() && message.isStreaming) {
+                    Text(
+                        text = "正在生成回复…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                    )
+                } else {
+                    AssistantMarkdown(markdown = message.content)
                 }
             }
             if (message.a2uiMessages.isNotEmpty()) {
@@ -470,28 +655,39 @@ private fun AssistantMessageRow(
             message.choicePrompt?.let { prompt ->
                 ChoicePromptCard(prompt = prompt, onSelect = onPickChoice)
             }
-            if (!message.isStreaming && message.content.isNotBlank()) {
+            if (!message.isStreaming && !isEditing && (message.content.isNotBlank() || message.toolCalls.isNotEmpty())) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.ContentCopy, "复制", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+                    if (message.content.isNotBlank()) {
+                        IconButton(onClick = onCopy, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, "复制", Modifier.size(13.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.72f))
+                        }
+                    }
+                    if (!isRunning) {
+                        IconButton(onClick = { draftText = message.content; isEditing = true }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.Edit, "修改消息", Modifier.size(13.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.72f))
+                        }
+                        IconButton(onClick = onFork, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.CallSplit, "从此分叉", Modifier.size(13.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.72f))
+                        }
                     }
                     if (isLast && !isRunning) {
-                        IconButton(onClick = onRegenerate, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.Refresh, "重新生成", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+                        IconButton(onClick = onRegenerate, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.Refresh, "重新生成", Modifier.size(13.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.72f))
                         }
                     }
                     val metaParts = listOfNotNull(
                         message.mode.label,
-                        message.totalSteps.takeIf { it > 1 }?.let { "${it} 步" },
+                        if (message.isEdited) "已编辑" else null,
                         message.protocolLabel,
                     )
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = metaParts.joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
-                        color = cs.onSurfaceVariant.copy(alpha = 0.72f),
+                        color = cs.onSurfaceVariant.copy(alpha = 0.65f),
                     )
                 }
             }

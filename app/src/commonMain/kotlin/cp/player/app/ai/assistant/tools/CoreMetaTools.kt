@@ -14,7 +14,7 @@ import kotlinx.serialization.json.*
 internal fun buildCoreMetaTools(ctx: AssistantToolContext): List<RichAgentTool> = listOf(
     assistantTool(
         name = "load_capability",
-        description = "按需加载领域工具包与指南（playback/search/playlist/lyrics/audio/local/insights/navigation/settings/system/ux）。",
+        description = "按需加载领域工具包与指南（playback/search/playlist/lyrics/audio/local/insights/navigation/settings/system/ux/coding/script/skill，或 `mcp:<alias>` 挂载外部 MCP 服务）。",
         parameters = toolSchema(required = listOf("packs")) {
             strArrProp("packs")
             boolProp("include_guide")
@@ -23,8 +23,11 @@ internal fun buildCoreMetaTools(ctx: AssistantToolContext): List<RichAgentTool> 
         riskLevel = ToolRiskLevel.READ,
         displayLabel = "按需加载能力与指南",
     ) { args ->
-        val loaded = ctx.loadCapabilities(args.strList("packs"), args.bool("include_guide", true))
-        if (loaded.isEmpty()) return@assistantTool errJson("可选: ${ctx.allPackIdsProvider().joinToString(", ")}")
+        val reqPacks = args.strList("packs")
+        val includeGuide = args.bool("include_guide", true)
+        val loaded = ctx.loadCapabilitiesAsync?.invoke(reqPacks, includeGuide)
+            ?: ctx.loadCapabilities(reqPacks, includeGuide)
+        if (loaded.isEmpty()) return@assistantTool errJson("可选: ${ctx.allPackIdsProvider().joinToString(", ")} 或 mcp:<alias>")
         val guide = loaded.mapNotNull { AssistantGuides.find(it)?.guide }.joinToString("\n")
         AgentToolOutput(
             buildJsonObject {
@@ -108,18 +111,66 @@ internal fun buildCoreMetaTools(ctx: AssistantToolContext): List<RichAgentTool> 
 
     assistantTool(
         name = "ask_user_choice",
-        description = "需求有歧义时展示 2~4 个可点选项卡片并暂停等待用户选择。",
-        parameters = toolSchema(required = listOf("question", "options")) { strProp("question"); strArrProp("options") },
+        description = "AI Ask：需求存在歧义或需确认方案时向用户发起阻塞式交互提问（支持单题/多题、单选/多选与自由补充输入），等待用户回答后继续执行。",
+        parameters = toolSchema {
+            strProp("question", "单题模式的问题")
+            strArrProp("options", "单题模式选项（2~5 项）")
+            boolProp("multiSelect", "是否允许多选")
+            boolProp("allowFreeText", "是否允许自由输入补充（默认 true）")
+            putJsonObject("questions") {
+                put("type", "array")
+                put("description", "可选多题分组（1~3 题）")
+                putJsonObject("items") {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        strProp("id")
+                        strProp("question")
+                        strArrProp("options")
+                        boolProp("multiSelect")
+                        boolProp("allowFreeText")
+                    }
+                    putJsonArray("required") { add("question") }
+                }
+            }
+        },
         category = ToolCategory.UX,
         riskLevel = ToolRiskLevel.READ,
-        displayLabel = "向用户提问选择",
+        displayLabel = "向用户提问",
     ) { args ->
-        val q = args.str("question"); val opts = args.strList("options").take(5)
-        if (q.isEmpty() || opts.isEmpty()) return@assistantTool errJson("question/options 不能为空")
+        val multiQuestions = (args["questions"] as? JsonArray).orEmpty().take(3).mapIndexedNotNull { idx, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            val text = o.str("question").ifBlank { return@mapIndexedNotNull null }
+            AgentQuestion(
+                id = o.str("id").ifBlank { "q${idx + 1}" },
+                question = text,
+                options = o.strList("options").take(6),
+                multiSelect = o.bool("multiSelect", false),
+                allowFreeText = o.bool("allowFreeText", true),
+            )
+        }
+        val prompt = if (multiQuestions.isNotEmpty()) {
+            AgentChoicePrompt(
+                question = multiQuestions.first().question,
+                options = multiQuestions.first().options,
+                allowFreeText = multiQuestions.first().allowFreeText,
+                multiSelect = multiQuestions.first().multiSelect,
+                questions = multiQuestions,
+            )
+        } else {
+            val q = args.str("question")
+            val opts = args.strList("options").take(6)
+            if (q.isEmpty()) return@assistantTool errJson("question 或 questions 不能为空")
+            AgentChoicePrompt(
+                question = q,
+                options = opts,
+                allowFreeText = args.bool("allowFreeText", true),
+                multiSelect = args.bool("multiSelect", false),
+            )
+        }
         AgentToolOutput(
             buildJsonObject { put("shown", true) }.toString(),
-            summary = "等待选择：${q.take(24)}",
-            choicePrompt = AgentChoicePrompt(q, opts),
+            summary = "等待回答：${prompt.question.take(24)}",
+            choicePrompt = prompt,
         )
     },
 

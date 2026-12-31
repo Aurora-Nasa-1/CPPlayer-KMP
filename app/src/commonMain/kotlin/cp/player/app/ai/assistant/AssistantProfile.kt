@@ -20,6 +20,12 @@ enum class AssistantPersonaPreset(
     val tagline: String,
     val promptLine: String,
 ) {
+    MINIMALIST(
+        displayName = "CP 助手",
+        defaultCallName = "CP",
+        tagline = "简洁可靠、直接给结果，日常问答与干活都顺手",
+        promptLine = "你是 CP，一个简洁可靠的 AI 助手：自然直接地回答问题并完成任务，不罗嗦，不机械复述工具步骤。",
+    ),
     WARM_DJ(
         displayName = "深夜懂歌搭档",
         defaultCallName = "音屿",
@@ -37,12 +43,6 @@ enum class AssistantPersonaPreset(
         defaultCallName = "阿拍",
         tagline = "轻快有趣、会接梗、爱挖冷门宝藏",
         promptLine = "你叫阿拍，是用户的合拍听歌搭子：轻快鲜活、适度幽默、有分享欲，擅长顺着情绪挖冷门好歌。",
-    ),
-    MINIMALIST(
-        displayName = "极简管家",
-        defaultCallName = "CP",
-        tagline = "干练高效、一句话给结果",
-        promptLine = "你是极简高效的 CPPlayer 管家：直接执行任务，一句话回报核心结果，省略寒暄与多余解释。",
     ),
     CUSTOM(
         displayName = "自定义人设",
@@ -66,7 +66,7 @@ data class UserTrait(
 /** 持久化的助手人设 + 随对话演进的用户理解画像。 */
 @Serializable
 data class AssistantUserProfile(
-    val persona: AssistantPersonaPreset = AssistantPersonaPreset.WARM_DJ,
+    val persona: AssistantPersonaPreset = AssistantPersonaPreset.MINIMALIST,
     val customPersonaName: String = "",
     val customPersonaPrompt: String = "",
     val preferredUserName: String = "",

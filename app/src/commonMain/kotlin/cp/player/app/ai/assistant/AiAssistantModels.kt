@@ -12,8 +12,8 @@ enum class AssistantMode(val wireValue: String, val label: String) {
     /** 自动判定：简单问答直出，需要查库/操作时升级为多步 Agent 循环。 */
     AUTO("AUTO", "自动"),
 
-    /** 即时问答：零工具流式直出，低延迟、省 Token。 */
-    CHAT("CHAT", "即时问答"),
+    /** 即时/只读问答：轻量回答；附着外部文件/目录/MCP 时允许只读检索，绝不执行写入或命令。 */
+    CHAT("CHAT", "问答"),
 
     /** 完整 Agent 循环：多步规划、并行查库、改歌单/改设置等全能执行。 */
     AGENT("AGENT", "Agent"),
@@ -34,6 +34,9 @@ enum class AssistantContextChipKind {
     CURRENT_ROUTE,
     HEALTH_LOGS,
     PLAYLIST,
+    EXTERNAL_FILE,
+    EXTERNAL_DIR,
+    SKILL,
 }
 
 /** 上下文芯片。 */
@@ -94,6 +97,29 @@ data class AssistantPendingApproval(
     val argumentsJson: String,
 )
 
+/** 待用户内联回答的阻塞式 AI Ask 提问请求。 */
+data class AssistantPendingQuestion(
+    val callId: String,
+    val prompt: AgentChoicePrompt,
+)
+
+/** 单个工作区文件变更摘要（用于 Inspector 折叠区「工作区变更」）。 */
+data class AssistantFileChangeSummary(
+    val path: String,
+    val addedLines: Int,
+    val removedLines: Int,
+)
+
+/** 当前会话轻量 token / 性能指标（默认折叠，零干扰）。 */
+data class AssistantSessionMetrics(
+    val turns: Int = 0,
+    val blindReadBlocked: Int = 0,
+    val spilledOutputs: Int = 0,
+    val loadedMcpCount: Int = 0,
+    val loadedSkillCount: Int = 0,
+    val compactions: Int = 0,
+)
+
 /** 对话消息角色。 */
 @Serializable
 enum class AssistantMessageRole {
@@ -114,12 +140,15 @@ data class AssistantMessage(
     val choicePrompt: AgentChoicePrompt? = null,
     val contextChips: List<AssistantContextChip> = emptyList(),
     val createdAtMs: Long,
+    val startedAtMs: Long = 0L,
+    val completedAtMs: Long = 0L,
     val mode: AssistantMode = AssistantMode.AUTO,
     val isStreaming: Boolean = false,
     val isError: Boolean = false,
     val protocolLabel: String? = null,
     val totalSteps: Int = 0,
     val pausedReason: String? = null,
+    val isEdited: Boolean = false,
 )
 
 /** 会话列表索引条目。 */
@@ -132,6 +161,11 @@ data class AssistantSessionMeta(
     val preview: String = "",
     val pinned: Boolean = false,
     val mode: AssistantMode = AssistantMode.AUTO,
+    /** 绑定的主工作区根目录（null 表示普通对话，不绑定任何外部文件夹） */
+    val workspaceRoot: String? = null,
+    /** 若由 Fork 创建，记录源会话 ID 与分叉消息 ID */
+    val parentSessionId: String? = null,
+    val forkedFromMessageId: String? = null,
 )
 
 /** 单会话完整落盘数据。 */
@@ -140,6 +174,10 @@ data class AssistantSessionData(
     val meta: AssistantSessionMeta,
     val messages: List<AssistantMessage> = emptyList(),
     val loadedPacks: List<String> = emptyList(),
+    val loadedSkills: List<String> = emptyList(),
+    val loadedMcpServers: List<String> = emptyList(),
+    val grantedWorkspaceRoots: List<String> = emptyList(),
+    val trustedCommandPrefixes: List<String> = emptyList(),
 )
 
 /** AI 助手工作台完整响应式 UI 状态。 */
@@ -151,13 +189,27 @@ data class AssistantUiState(
     val mode: AssistantMode = AssistantMode.AUTO,
     val attachedChips: List<AssistantContextChip> = emptyList(),
     val loadedPacks: Set<String> = emptySet(),
+    val loadedSkills: Set<String> = emptySet(),
+    val loadedMcpServers: Set<String> = emptySet(),
+    val availableSkills: List<AssistantSkillManifest> = emptyList(),
+    val workspaceRoots: List<String> = emptyList(),
+    val workspaceLabel: String = "",
+    /** 当前会话显式绑定的工作区根目录（null = 简单日常助手模式） */
+    val activeWorkspaceRoot: String? = null,
+    val knownWorkspaces: List<String> = emptyList(),
+    val workspaceChanges: List<AssistantFileChangeSummary> = emptyList(),
     val trustedCategories: Set<ToolCategory> = emptySet(),
+    val trustedCommandPrefixes: Set<String> = emptySet(),
     val isRunning: Boolean = false,
     val statusLine: String = "",
     val currentStep: Int = 0,
     val maxSteps: Int = 12,
     val pendingApproval: AssistantPendingApproval? = null,
+    val pendingQuestion: AssistantPendingQuestion? = null,
     val pausedCanContinue: Boolean = false,
     val verifiedTrackIds: Set<String> = emptySet(),
     val profile: AssistantUserProfile = AssistantUserProfile(),
+    val metrics: AssistantSessionMetrics = AssistantSessionMetrics(),
+    val jsAvailable: Boolean = true,
+    val shellAvailable: Boolean = true,
 )

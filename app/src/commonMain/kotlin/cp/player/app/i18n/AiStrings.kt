@@ -1,5 +1,6 @@
 package cp.player.app.i18n
 
+import cp.player.core.ai.AiApiFormat
 import cp.player.core.ai.AiLyricsTargetLanguage
 import cp.player.core.ai.AiProviderType
 
@@ -29,12 +30,17 @@ interface AiStrings {
     val providerTitle: String
     fun providerName(provider: AiProviderType): String
     fun providerNote(provider: AiProviderType): String
+    val apiFormatTitle: String
+    fun apiFormatName(format: AiApiFormat): String
+    fun apiFormatNote(format: AiApiFormat, resolved: AiApiFormat): String
     val baseUriTitle: String
     val baseUriNote: String
     val baseUriRequired: String
     val apiKeyTitle: String
     val apiKeyNote: String
     val modelTitle: String
+    val modelCustomTitle: String
+    val modelCustomNote: String
     val fetchModels: String
     val fetchingModels: String
     val fetchModelsNote: String
@@ -315,10 +321,11 @@ object AiStringsZh : AiStrings {
     override val masterTitle = "启用 AI 服务"
     override val masterNote = "关闭后将暂停所有 AI 功能与模型请求"
 
-    override val sectionConnection = "接口与模型"
+    override val sectionConnection = "供应商与端点"
     override val providerTitle = "接口预设"
     override fun providerName(provider: AiProviderType) = when (provider) {
         AiProviderType.OPENAI -> "OpenAI"
+        AiProviderType.CLAUDE -> "Claude (Anthropic)"
         AiProviderType.DEEPSEEK -> "DeepSeek"
         AiProviderType.GEMINI -> "Gemini"
         AiProviderType.OLLAMA -> "Ollama"
@@ -326,17 +333,33 @@ object AiStringsZh : AiStrings {
     }
     override fun providerNote(provider: AiProviderType) = when (provider) {
         AiProviderType.OPENAI -> "OpenAI 官方端点，兼容 GPT 系列"
+        AiProviderType.CLAUDE -> "Anthropic Messages API，支持官方与 Claude 协议中转"
         AiProviderType.DEEPSEEK -> "DeepSeek 官方端点，中文与乐理表现稳定"
         AiProviderType.GEMINI -> "Google Gemini 的 OpenAI 兼容端点，长上下文"
         AiProviderType.OLLAMA -> "本机运行的离线模型，不需要外部网络"
-        AiProviderType.CUSTOM -> "任意兼容 OpenAI 规范的第三方或私有端点"
+        AiProviderType.CUSTOM -> "兼容 OpenAI / Claude / Gemini 协议的第三方或私有端点"
+    }
+    override val apiFormatTitle = "协议格式"
+    override fun apiFormatName(format: AiApiFormat) = when (format) {
+        AiApiFormat.AUTO -> "自动识别"
+        AiApiFormat.OPENAI -> "OpenAI 兼容"
+        AiApiFormat.ANTHROPIC -> "Anthropic Messages (Claude)"
+        AiApiFormat.GEMINI_NATIVE -> "Gemini 原生"
+    }
+    override fun apiFormatNote(format: AiApiFormat, resolved: AiApiFormat) = when (format) {
+        AiApiFormat.AUTO -> "当前识别为：${apiFormatName(resolved)}"
+        AiApiFormat.OPENAI -> "走 /chat/completions 与 Authorization: Bearer"
+        AiApiFormat.ANTHROPIC -> "走 /v1/messages、x-api-key 与 anthropic-version"
+        AiApiFormat.GEMINI_NATIVE -> "走 :generateContent 与 x-goog-api-key"
     }
     override val baseUriTitle = "基地址"
-    override val baseUriNote = "OpenAI 兼容端点，例如 https://api.openai.com/v1"
+    override val baseUriNote = "支持 OpenAI /v1 与 Claude https://api.anthropic.com/v1（可省略 /v1）"
     override val baseUriRequired = "请输入接口基地址"
     override val apiKeyTitle = "API Key"
     override val apiKeyNote = "只保存在本机私有存储，不会上传"
     override val modelTitle = "模型"
+    override val modelCustomTitle = "手动输入模型 ID"
+    override val modelCustomNote = "下拉列表没有目标模型时，可直接在此填写准确标识"
     override val fetchModels = "获取模型列表"
     override val fetchingModels = "获取模型中"
     override val fetchModelsNote = "从当前端点读取可用模型，失败时回退到内置推荐"
@@ -686,10 +709,11 @@ object AiStringsEn : AiStrings {
     override val masterTitle = "Enable AI services"
     override val masterNote = "When off, all AI features pause model requests"
 
-    override val sectionConnection = "Endpoint & model"
+    override val sectionConnection = "Providers & endpoints"
     override val providerTitle = "Endpoint preset"
     override fun providerName(provider: AiProviderType) = when (provider) {
         AiProviderType.OPENAI -> "OpenAI"
+        AiProviderType.CLAUDE -> "Claude (Anthropic)"
         AiProviderType.DEEPSEEK -> "DeepSeek"
         AiProviderType.GEMINI -> "Gemini"
         AiProviderType.OLLAMA -> "Ollama"
@@ -697,17 +721,33 @@ object AiStringsEn : AiStrings {
     }
     override fun providerNote(provider: AiProviderType) = when (provider) {
         AiProviderType.OPENAI -> "Official OpenAI endpoint, GPT model family"
+        AiProviderType.CLAUDE -> "Anthropic Messages API for official and Claude-compatible relays"
         AiProviderType.DEEPSEEK -> "Official DeepSeek endpoint, solid Chinese and music knowledge"
         AiProviderType.GEMINI -> "Google Gemini's OpenAI-compatible endpoint, long context"
         AiProviderType.OLLAMA -> "Models running locally; no external network needed"
-        AiProviderType.CUSTOM -> "Any third-party or private endpoint that follows the OpenAI spec"
+        AiProviderType.CUSTOM -> "Any third-party or private endpoint speaking OpenAI, Claude, or Gemini"
+    }
+    override val apiFormatTitle = "API protocol"
+    override fun apiFormatName(format: AiApiFormat) = when (format) {
+        AiApiFormat.AUTO -> "Auto-detect"
+        AiApiFormat.OPENAI -> "OpenAI-compatible"
+        AiApiFormat.ANTHROPIC -> "Anthropic Messages (Claude)"
+        AiApiFormat.GEMINI_NATIVE -> "Gemini Native"
+    }
+    override fun apiFormatNote(format: AiApiFormat, resolved: AiApiFormat) = when (format) {
+        AiApiFormat.AUTO -> "Detected as: ${apiFormatName(resolved)}"
+        AiApiFormat.OPENAI -> "Uses /chat/completions with Authorization: Bearer"
+        AiApiFormat.ANTHROPIC -> "Uses /v1/messages with x-api-key and anthropic-version"
+        AiApiFormat.GEMINI_NATIVE -> "Uses :generateContent with x-goog-api-key"
     }
     override val baseUriTitle = "Base URI"
-    override val baseUriNote = "OpenAI-compatible endpoint, e.g. https://api.openai.com/v1"
+    override val baseUriNote = "e.g. https://api.openai.com/v1 or https://api.anthropic.com/v1"
     override val baseUriRequired = "Enter the endpoint base URI"
     override val apiKeyTitle = "API key"
     override val apiKeyNote = "Stored only in this device's private storage"
     override val modelTitle = "Model"
+    override val modelCustomTitle = "Custom model ID"
+    override val modelCustomNote = "Type an exact model ID if it is not listed above"
     override val fetchModels = "Fetch model list"
     override val fetchingModels = "Fetching models"
     override val fetchModelsNote = "Read models from the endpoint; falls back to built-in suggestions"

@@ -488,6 +488,18 @@ val LocalSettingsSuppressScrollRestore = compositionLocalOf { false }
 internal val LocalSettingsSearchRequest = compositionLocalOf { 0L }
 
 /**
+ * 桌面双栏设置页右栏（`SettingsScreen` 的 `detailPane`）的可选子页标题与返回回调。
+ * 当内嵌设置页存在内部多级导航（如 AI 设置总览 → 供应商列表 → 供应商详情）时，
+ * 写入当前子页标题与返回回调，由宿主标题区展示返回按钮并同步标题。
+ */
+internal class SettingsDetailHeaderState {
+    var title by mutableStateOf<String?>(null)
+    var onBack by mutableStateOf<(() -> Unit)?>(null)
+}
+
+internal val LocalSettingsDetailHeader = compositionLocalOf<SettingsDetailHeaderState?> { null }
+
+/**
  * 设置页正文容器。
  *
  * 宽度统一收敛到 [CpSpacing.formMaxWidth]（720dp）、水平 [CpSpacing.formHorizontal]（16dp）、

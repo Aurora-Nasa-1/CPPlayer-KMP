@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -68,6 +69,7 @@ import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.ui.component.ContentLayout
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAppBarStyle
+import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchFieldHeight
 import cp.player.app.ui.component.CpSearchTopAppBar
@@ -77,6 +79,7 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
+import cp.player.app.ui.component.LocalSettingsDetailHeader
 import cp.player.app.ui.component.LocalSettingsScrollKey
 import cp.player.app.ui.component.LocalSettingsSearchRequest
 import cp.player.app.ui.component.LocalSettingsSuppressScrollRestore
@@ -84,6 +87,7 @@ import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SettingsClickItem
+import cp.player.app.ui.component.SettingsDetailHeaderState
 import cp.player.app.ui.component.SettingsSearchBar
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSectionLabel
@@ -253,9 +257,11 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                         }
                         // 平板的悬浮播放器落在详情栏右下方，确保滚动时也不会盖住表单控件。
                         val detailInset = if (isTablet) LocalMiniPlayerTailSpace.current else 0.dp
+                        val detailHeader = remember(entry.id) { SettingsDetailHeaderState() }
                         CompositionLocalProvider(
                             LocalMiniPlayerTailSpace provides if (isTablet) 0.dp else LocalMiniPlayerTailSpace.current,
                             LocalKeyboardScrollPriority provides KeyboardScrollPriority.DETAIL,
+                            LocalSettingsDetailHeader provides detailHeader,
                             LocalSettingsScrollKey provides detailKey,
                             LocalSettingsSuppressScrollRestore provides (selectedTargetId != null),
                             LocalSettingsSearchRequest provides targetRequestKey,
@@ -269,19 +275,39 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                                     Modifier.fillMaxWidth().padding(end = desktopScrollbarGutter),
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
-                                    CpText(
-                                        text = entry.titleOf(strings),
-                                        style = if (layout.largeText) {
-                                            Type.titleLargeEmphasized
-                                        } else {
-                                            Type.headlineSmallEmphasized
-                                        },
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        modifier = Modifier.settingsContentWidth()
-                                            .padding(vertical = 12.dp)
-                                            .semantics { heading() },
-                                    )
+                                    val subBack = detailHeader.onBack
+                                    val headerTitle = detailHeader.title ?: entry.titleOf(strings)
+                                    val titleStyle = if (layout.largeText) {
+                                        Type.titleLargeEmphasized
+                                    } else {
+                                        Type.headlineSmallEmphasized
+                                    }
+                                    if (subBack != null) {
+                                        Row(
+                                            modifier = Modifier.settingsContentWidth().padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            CpBackButton(onClick = subBack)
+                                            CpText(
+                                                text = headerTitle,
+                                                style = titleStyle,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                modifier = Modifier.weight(1f).semantics { heading() },
+                                            )
+                                        }
+                                    } else {
+                                        CpText(
+                                            text = headerTitle,
+                                            style = titleStyle,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            modifier = Modifier.settingsContentWidth()
+                                                .padding(vertical = 12.dp)
+                                                .semantics { heading() },
+                                        )
+                                    }
                                 }
                                 Box(Modifier.fillMaxWidth().weight(1f)) {
                                     detailSaveHolder.SaveableStateProvider(detailKey) {

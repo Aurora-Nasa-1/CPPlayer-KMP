@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
@@ -17,36 +14,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.AppLanguage
-import cp.player.app.i18n.AiStringsZh
 import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.SettingsButtonItem
-import cp.player.app.ui.component.SettingsDropdownItem
+import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsHeroCard
-import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
-import cp.player.app.ui.component.SettingsSliderItem
 import cp.player.app.ui.component.SettingsSwitchItem
-import cp.player.app.ui.component.SettingsTextInputItem
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
+import cp.player.core.ai.AiApiFormat
 import cp.player.core.ai.AiProviderType
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * AI 设置页版式探针。
+ * AI 设置页（分类总览）版式探针。
  *
- * 设置页的判据不是「能编译」，而是**与旁边 10 个设置页同宽同距**：页宽 720dp 上限、
- * 16dp 水平内边距、行内 16/10dp 边距。这里把 `AiSettingsScreen.Content()` 里的
- * 分组结构原样渲染（不进入 Voyager、不读 `AppModel`），在手机与桌面两个宽度出图。
- *
- * 这类问题只有离屏出图能看到：例如把「接口类型」做成横向胶囊后，390dp 下
- * 中文标签会被压成一列竖排。
+ * 验证重构后的 RikkaHub 风格分类总览页在手机（390dp 深色）与桌面（1100dp 浅色）下
+ * 遵循共享 `SettingsPage` / `SettingsSection` / `SettingsClickItem` 规范。
  */
 class AiSettingsVisualTest {
 
@@ -89,18 +78,13 @@ class AiSettingsVisualTest {
     @Composable
     private fun AiSettingsPreview() {
         val s = cpStrings()
-        val modelOptions = AiProviderType.CUSTOM.presetModels
         SettingsPage(Modifier.fillMaxSize()) {
             SettingsHeroCard(
-                title = "gpt-4o-mini",
-                subtitle = s.ai.heroSubtitle(
-                    provider = s.ai.providerName(AiProviderType.CUSTOM),
-                    baseUri = "https://api.openai.com/v1",
-                ),
+                title = "claude-sonnet-4-5",
+                subtitle = "${s.ai.providerName(AiProviderType.CLAUDE)} · ${s.ai.apiFormatName(AiApiFormat.ANTHROPIC)}",
                 icon = Icons.Rounded.Tune,
-                badgeText = s.ai.providerName(AiProviderType.CUSTOM),
+                badgeText = s.ai.providerName(AiProviderType.CLAUDE),
             )
-            SettingsNote(s.ai.settingsIntro)
 
             SettingsSection(s.ai.sectionMaster) {
                 SettingsSwitchItem(
@@ -113,154 +97,84 @@ class AiSettingsVisualTest {
                 )
             }
 
-            SettingsSection(s.ai.sectionConnection) {
-                SettingsDropdownItem(
-                    title = s.ai.providerTitle,
-                    subtitle = s.ai.providerNote(AiProviderType.CUSTOM),
-                    options = AiProviderType.entries.map(s.ai::providerName),
-                    selectedIndex = AiProviderType.entries.indexOf(AiProviderType.CUSTOM),
+            SettingsSection("模型与连接") {
+                SettingsClickItem(
+                    title = s.ai.sectionConnection,
+                    subtitle = "${s.ai.providerName(AiProviderType.CLAUDE)} · 已配置 Key (sk-****abcd) · ${s.ai.apiFormatName(AiApiFormat.ANTHROPIC)}",
                     icon = Icons.Rounded.Link,
-                    onSelect = {},
+                    showChevron = true,
+                    subtitleMaxLines = 2,
                     index = 0,
-                    total = 5,
+                    total = 2,
+                    onClick = {},
                 )
-                SettingsTextInputItem(
-                    title = s.ai.baseUriTitle,
-                    value = "https://api.openai.com/v1",
-                    onCommit = {},
-                    validate = { null },
-                    subtitle = s.ai.baseUriNote,
-                    index = 1,
-                    total = 5,
-                )
-                SettingsTextInputItem(
-                    title = s.ai.apiKeyTitle,
-                    value = "sk-proj-1234567890abcdef",
-                    onCommit = {},
-                    validate = { null },
-                    subtitle = s.ai.apiKeyNote,
-                    obscureText = true,
-                    index = 2,
-                    total = 5,
-                )
-                SettingsDropdownItem(
-                    title = s.ai.modelTitle,
-                    subtitle = "gpt-4o-mini",
-                    options = modelOptions,
-                    selectedIndex = 0,
+                SettingsClickItem(
+                    title = "模型与参数",
+                    subtitle = "claude-sonnet-4-5 · 推理:高 · 上下文:200K",
                     icon = Icons.Rounded.AutoAwesome,
-                    onSelect = {},
-                    index = 3,
-                    total = 5,
-                )
-                SettingsButtonItem(
-                    text = s.ai.fetchModels,
-                    subtitle = s.ai.fetchModelsNote,
-                    icon = Icons.Rounded.Download,
-                    onClick = {},
-                    index = 4,
-                    total = 5,
-                )
-            }
-
-            SettingsSection(s.ai.sectionFeatures) {
-                SettingsSwitchItem(
-                    title = s.ai.karaokeAlignmentTitle,
-                    subtitle = s.ai.karaokeAlignmentNote,
-                    icon = Icons.Rounded.GraphicEq,
-                    checked = true,
-                    onCheckedChange = {},
-                    index = 0,
-                    total = 4,
-                )
-                SettingsSwitchItem(
-                    title = s.ai.karaokeAlignmentSkipExistingTitle,
-                    subtitle = s.ai.karaokeAlignmentSkipExistingNote,
-                    checked = true,
-                    onCheckedChange = {},
+                    showChevron = true,
+                    subtitleMaxLines = 2,
                     index = 1,
-                    total = 4,
-                )
-                SettingsTextInputItem(
-                    title = s.ai.karaokeAlignmentModelTitle,
-                    value = "gemini-2.5-flash",
-                    onCommit = {},
-                    validate = { null },
-                    subtitle = s.ai.karaokeAlignmentModelNote,
-                    index = 2,
-                    total = 4,
-                )
-                SettingsButtonItem(
-                    text = s.ai.karaokeAlignmentClearCache,
-                    subtitle = s.ai.karaokeAlignmentCacheNote(3),
-                    icon = Icons.Rounded.DeleteSweep,
+                    total = 2,
                     onClick = {},
-                    index = 3,
-                    total = 4,
                 )
             }
 
-            SettingsSection(s.ai.sectionGeneration) {
-                SettingsSliderItem(
-                    title = s.ai.temperatureTitle,
-                    subtitle = s.ai.temperatureNote,
-                    value = 0.7f,
-                    onValueChange = {},
-                    valueRange = 0f..1f,
-                    steps = 9,
-                    valueLabel = "70%",
+            SettingsSection("能力与扩展") {
+                SettingsClickItem(
+                    title = "AI 功能",
+                    subtitle = "已开启 4/6 项（翻译、搜索、续播、助手）",
+                    icon = Icons.Rounded.Tune,
+                    showChevron = true,
+                    subtitleMaxLines = 2,
+                    index = 0,
+                    total = 2,
+                    onClick = {},
+                )
+                SettingsClickItem(
+                    title = "扩展与工具",
+                    subtitle = "MCP 1 个 · 技能 2 个 · 工作区 1 个",
+                    icon = Icons.Rounded.Extension,
+                    showChevron = true,
+                    subtitleMaxLines = 2,
+                    index = 1,
+                    total = 2,
+                    onClick = {},
+                )
+            }
+
+            SettingsSection("用量与诊断") {
+                SettingsClickItem(
+                    title = "用量与诊断",
+                    subtitle = "近 30 天 约 12.4 万 tokens · 连通测试与调试原文",
+                    icon = Icons.Rounded.Speed,
+                    showChevron = true,
+                    subtitleMaxLines = 2,
                     index = 0,
                     total = 1,
+                    onClick = {},
                 )
             }
 
-            SettingsSection(s.ai.sectionBehavior) {
-                listOf(
-                    s.ai.streamTitle to s.ai.streamNote,
-                    s.ai.offlineTitle to s.ai.offlineNote,
-                    s.ai.motionTitle to s.ai.motionNote,
-                    s.ai.hapticTitle to s.ai.hapticNote,
-                ).forEachIndexed { index, (title, note) ->
-                    SettingsSwitchItem(
-                        title = title,
-                        subtitle = note,
-                        checked = true,
-                        onCheckedChange = {},
-                        index = index,
-                        total = 4,
-                    )
-                }
-            }
-
-            SettingsSection(s.ai.sectionDiagnostics) {
+            SettingsSection("快捷操作") {
+                SettingsClickItem(
+                    title = "打开 AI 助手工作台",
+                    subtitle = "Ctrl+Shift+A / ⌘+Shift+A",
+                    icon = Icons.Rounded.AutoAwesome,
+                    showChevron = true,
+                    index = 0,
+                    total = 2,
+                    onClick = {},
+                )
                 SettingsButtonItem(
                     text = s.ai.testConnection,
                     subtitle = s.ai.testConnectionNote,
                     icon = Icons.Rounded.Speed,
                     onClick = {},
-                    index = 0,
-                    total = 3,
-                )
-                SettingsButtonItem(
-                    text = s.ai.runGenerationTest,
-                    subtitle = s.ai.generationTestNote,
-                    icon = Icons.Rounded.AutoAwesome,
-                    onClick = {},
                     index = 1,
-                    total = 3,
-                )
-                SettingsSwitchItem(
-                    title = s.ai.debugLoggingTitle,
-                    subtitle = s.ai.debugLoggingNote,
-                    icon = Icons.Rounded.BugReport,
-                    checked = false,
-                    onCheckedChange = {},
-                    index = 2,
-                    total = 3,
+                    total = 2,
                 )
             }
-
-            SettingsNote(AiStringsZh.testConnectionSucceeded(128))
         }
     }
 

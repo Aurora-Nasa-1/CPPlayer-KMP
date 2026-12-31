@@ -21,6 +21,7 @@ internal class AssistantToolContext(
     val allPackIdsProvider: () -> List<String>,
     val availableToolsOfPack: (packId: String) -> List<String>,
     val updateProfile: (action: String, category: String, value: String) -> String = { _, _, _ -> "未绑定" },
+    val loadCapabilitiesAsync: (suspend (packs: List<String>, includeGuide: Boolean) -> List<String>)? = null,
 ) {
     private val lock = Any()
     fun registerTracks(tracks: Collection<TrackSummary>) {

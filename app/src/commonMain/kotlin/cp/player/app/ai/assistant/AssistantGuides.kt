@@ -26,32 +26,68 @@ internal object AssistantGuides {
         PackDescriptor("system", "音源与诊断", "音源列表/切换/歌词插件/诊断/AI用量/外部推送",
             "[system] 排障按 get_health_diagnostics→get_provider_capabilities；switch_provider 会重建会话；get_ai_usage_stats 查用量。"),
         PackDescriptor("ux", "富交互卡片", "内联A2UI歌单与EQ卡/计划清单/选择题",
-            "[ux] 推荐歌曲或EQ方案时用 render_a2ui_card（仅传真实 mediaId）；>=3步任务用 update_todo_plan；有歧义用 ask_user_choice。"),
+            "[ux] 推荐歌曲或EQ方案时用 render_a2ui_card（仅传真实 mediaId）；>=3步任务用 update_todo_plan；有歧义用 ask_user_choice（支持多选/多题/自由输入，会阻塞等待用户回答）。"),
+        PackDescriptor("coding", "文件与编程", "目录/读/写/编辑/移动/删除/搜索/大纲/命令",
+            "[coding] 先用 list_dir / batch_search / code_outline 定位，再用 read_file 或 read_slices 读取；单文件修改用 edit_file 或 write_file，多处修改用 apply_edits；移动/删除用 move_file / delete_file；运行命令用 run_command 或 run_checks。改完按需验证，简洁汇报改动与结果。"),
+        PackDescriptor("script", "JS 沙箱", "QuickJS 隔离运行 JS（JSON处理/计算/转换/解析）",
+            "[script] 调用 run_js(code, input_json?) 在受限沙箱执行纯计算（无文件/网络权限，ctx.input 读入参，return 返回结果）。"),
+        PackDescriptor("skill", "技能库", "按需加载 SKILL.md 与附带资料",
+            "[skill] 调用 load_skill(id) 加载正文，需要附录/脚本时调用 read_skill_resource(id, path)。"),
     )
 
     private val byId = allPacks.associateBy { it.id }
     fun find(id: String): PackDescriptor? = byId[id.trim().lowercase()]
 
+    /**
+     * 稳定前缀 System Prompt（Prefix Cache 友好：不放曲目/进度/当前步骤等高频变化状态）。
+     */
     fun buildCompactSystemPrompt(
         mode: AssistantMode,
         persona: AssistantUserProfile,
         contextSnapshot: String,
         loadedPacks: Set<String>,
         includeGuides: Set<String>,
+        skillsIndexLine: String = "",
+        mcpIndexLine: String = "",
+        workspaceAgentsSnippet: String = "",
     ): String = buildString {
         appendLine(persona.effectivePersonaLine())
         val userBlock = persona.toCompactPromptBlock()
         if (userBlock.isNotBlank()) appendLine("已知用户：$userBlock")
-        appendLine("协作规则：涉及软件操作前先调 `load_capability(packs=[...])` 按需加载工具和指南；不编造 ID/数值；用户表露出长期喜好/雷点/习惯/设备/称呼时顺手调 `update_user_profile` 记住。")
+        appendLine("能力范围：日常对话、音乐与播放器控制；挂载目录或启用扩展后可读写文件、编写代码、运行命令与调用技能。")
+        appendLine("使用规则：需要操作时先调 `load_capability(packs=[...])` 加载对应工具（外部服务传 `mcp:<alias>`）。只引用真实返回的 ID、路径和数值；有明显歧义时用 `ask_user_choice` 确认；发现用户长期偏好时用 `update_user_profile` 记录。")
         appendLine("能力包：${allPacks.joinToString(" | ") { "${it.id}${if (it.id in loadedPacks) "*" else ""}(${it.oneLiner})" }}")
-        appendLine("模式：${mode.label} | 状态：$contextSnapshot")
+        if (skillsIndexLine.isNotBlank()) appendLine("可用技能（load_skill）：$skillsIndexLine")
+        if (mcpIndexLine.isNotBlank()) appendLine("外部 MCP（load_capability 传 mcp:<alias>）：$mcpIndexLine")
+        if (workspaceAgentsSnippet.isNotBlank()) {
+            appendLine("[工作区规则 AGENTS.md]")
+            appendLine(workspaceAgentsSnippet.take(1_600))
+        }
+        appendLine("模式：${mode.label}")
+        if (contextSnapshot.isNotBlank()) appendLine("初始状态：$contextSnapshot")
         includeGuides.forEach { id -> byId[id]?.let { appendLine(it.guide) } }
+    }.trimEnd()
+
+    /** 只读问答（Ask）模式稳定前缀。 */
+    fun buildAskReadOnlyPrompt(
+        persona: AssistantUserProfile,
+        skillsIndexLine: String = "",
+        mcpIndexLine: String = "",
+        hasWorkspace: Boolean = false,
+    ): String = buildString {
+        appendLine(persona.effectivePersonaLine())
+        val userBlock = persona.toCompactPromptBlock()
+        if (userBlock.isNotBlank()) appendLine("已知用户：$userBlock")
+        appendLine("当前为「问答 / Ask」只读模式：可以回答问题，并在需要时调用只读工具查阅资料、曲库、外部文件骨架/切片或已授权的只读 MCP 工具；禁止任何写入、修改或命令执行。如需实际修改请提示用户切换到「自动」或「Agent」。")
+        if (hasWorkspace) appendLine("已挂载工作区：可调 `load_capability(packs=[\"coding\"])` 使用只读浏览、搜索与读取工具。")
+        if (skillsIndexLine.isNotBlank()) appendLine("可用技能：$skillsIndexLine")
+        if (mcpIndexLine.isNotBlank()) appendLine("外部 MCP：$mcpIndexLine")
     }.trimEnd()
 
     fun buildInstantChatPrompt(persona: AssistantUserProfile, contextSnapshot: String): String = buildString {
         appendLine(persona.effectivePersonaLine())
         val userBlock = persona.toCompactPromptBlock()
         if (userBlock.isNotBlank()) appendLine("已知用户：$userBlock")
-        append("当前为即时问答模式（无工具权限）；如需操控播放器/歌单/设置请提示切到「自动」或「Agent」。状态：$contextSnapshot")
+        append("当前为问答模式（无工具权限）；如需操控播放器/歌单/文件请提示切到「自动」或「Agent」。状态：$contextSnapshot")
     }
 }

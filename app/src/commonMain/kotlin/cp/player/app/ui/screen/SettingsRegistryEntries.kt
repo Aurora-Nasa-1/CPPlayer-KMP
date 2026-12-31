@@ -877,18 +877,48 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
         icon = Icons.Filled.AutoAwesome,
         accent = SettingsAccent.TERTIARY,
         keywords = listOf(
-            "ai", "a2ui", "大模型", "api key", "base uri", "openai", "deepseek", "gemini", "ollama",
+            "ai", "a2ui", "大模型", "api key", "base uri", "openai", "claude", "anthropic", "deepseek", "gemini", "ollama",
+            "responses", "预设", "自定义预设", "推理强度", "思考", "最大上下文", "上下文", "reasoning", "context", "preset",
             "多模态", "逐字歌词", "卡拉OK", "对齐", "karaoke", "alignment", "multimodal", "智能", "agent",
             "歌词翻译", "翻译", "translate", "translation", "lyrics",
-            "接着听", "续播", "智能续播", "queue continue", "auto continue"
+            "接着听", "续播", "智能续播", "queue continue", "auto continue",
+            "mcp", "skill", "技能", "预算", "用量", "token", "协议"
         ),
         subItems = subItems {
             item(
                 id = "ai_provider",
                 titleOf = { it.ai.sectionConnection },
                 subtitleOf = { it.ai.settingsSubtitle },
-                keywords = listOf("ai", "provider", "base uri", "api key", "端点", "密钥", "deepseek", "gemini", "openai"),
+                keywords = listOf("ai", "provider", "base uri", "api key", "端点", "密钥", "claude", "anthropic", "deepseek", "gemini", "openai", "协议"),
                 sectionOf = { it.ai.sectionConnection },
+            )
+            item(
+                id = "ai_responses_api",
+                titleOf = { "OpenAI Responses API" },
+                subtitleOf = { "优先走 /responses，不支持时自动回退 Chat Completions" },
+                keywords = listOf("responses", "openai", "/responses", "端点", "开关"),
+                sectionOf = { it.ai.sectionConnection },
+            )
+            item(
+                id = "ai_custom_presets",
+                titleOf = { "自定义供应商预设" },
+                subtitleOf = { "创建、切换和管理多个供应商端点与模型列表" },
+                keywords = listOf("预设", "新建预设", "自定义预设", "preset", "添加模型"),
+                sectionOf = { it.ai.sectionConnection },
+            )
+            item(
+                id = "ai_reasoning_effort",
+                titleOf = { "推理强度" },
+                subtitleOf = { "默认 / 关闭 / 低 / 中 / 高 / 极高" },
+                keywords = listOf("推理", "思考", "强度", "reasoning", "effort", "thinking", "budget"),
+                sectionOf = { "模型与参数" },
+            )
+            item(
+                id = "ai_max_context",
+                titleOf = { "最大上下文窗口" },
+                subtitleOf = { "自定义 tokens 上限与 Agent 自动折叠阈值" },
+                keywords = listOf("最大上下文", "上下文", "context", "tokens", "窗口"),
+                sectionOf = { "模型与参数" },
             )
             section({ it.ai.sectionFeatures }) {
                 item(
@@ -915,12 +945,25 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
                     subtitleOf = { it.ai.annualInsightsNote },
                     keywords = listOf("年度总结", "编年史", "乐评", "歌词题记", "annual", "recap", "chronicle", "ai"),
                 )
+                item(
+                    id = "ai_assistant",
+                    titleOf = { "AI 助手（Agent 工作台）" },
+                    subtitleOf = { "独立多会话界面，支持工具调用、内联审批与撤销" },
+                    keywords = listOf("助手", "agent", "对话", "工作台", "assistant", "mcp", "skill"),
+                )
             }
             item(
                 id = "ai_test_connection",
                 titleOf = { it.ai.sectionDiagnostics },
                 subtitleOf = { it.ai.testConnectionNote },
-                keywords = listOf("测试", "延迟", "ping", "连通性", "诊断", "test"),
+                keywords = listOf("测试", "延迟", "ping", "连通性", "诊断", "test", "用量", "预算", "token"),
+                sectionOf = { it.ai.sectionDiagnostics },
+            )
+            item(
+                id = "ai_debug_logging",
+                titleOf = { it.ai.debugLoggingTitle },
+                subtitleOf = { it.ai.debugLoggingNote },
+                keywords = listOf("调试", "原文", "日志", "debug", "raw"),
                 sectionOf = { it.ai.sectionDiagnostics },
             )
             if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) {
